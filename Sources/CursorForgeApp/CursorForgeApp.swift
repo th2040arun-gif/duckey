@@ -1,0 +1,77 @@
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let defaults = UserDefaults.standard
+        let inMenuBar = defaults.object(forKey: Pref.showInMenuBar) as? Bool ?? true
+        // A Dock-less app with no menu bar item would be unreachable, so only hide the Dock icon with the menu bar item on.
+        if inMenuBar && defaults.bool(forKey: Pref.hideDockIcon) { DockIcon.apply(hidden: true) }
+        // Global "ask Claude about the selection" shortcut.
+        AskController.shared.configure()
+    }
+
+    /// Clicking the Dock icon (or reopening from Finder) with no window open shows the main window again.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { true }
+
+    /// Keep running in the menu bar after the window closes.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main
+struct CursorForgeApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = AppModel()
+    @AppStorage(Pref.showInMenuBar) private var showInMenuBar = true
+
+    var body: some Scene {
+        WindowGroup("Duckey", id: "main") {
+            PaletteScope { mainContent }
+                .environmentObject(model)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    model.reload() // pick up changes made from the command line or the menu bar
+                }
+                #if DEBUG
+                .onAppear { DebugSnapshot.scheduleIfRequested() }
+                #endif
+        }
+        .defaultSize(width: 1000, height: 660)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Add Theme…") { model.addTheme() }.keyboardShortcut("o")
+            }
+            CommandGroup(after: .newItem) {
+                Button("Show Themes Folder") { model.revealThemesFolder() }
+                Button("Use macOS Cursors") { model.reset() }.keyboardShortcut("r", modifiers: [.command, .shift])
+            }
+        }
+
+        MenuBarExtra(isInserted: $showInMenuBar) {
+            PaletteScope { MenuBarPanel(model: model) }
+                .environmentObject(model)
+        } label: {
+            MenuBarLabel(model: model)
+        }
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            PaletteScope { SettingsView() }
+                .environmentObject(model)
+        }
+    }
+
+    @ViewBuilder private var mainContent: some View {
+        #if DEBUG
+        // Debug builds: CURSORFORGE_PREVIEW=menu|settings shows that view in the main
+        // window, so it can be captured with CURSORFORGE_SNAPSHOT.
+        switch ProcessInfo.processInfo.environment["CURSORFORGE_PREVIEW"] {
+        case "menu": MenuBarPanel(model: model).fixedSize()
+        case "settings": SettingsView()
+        case "ask": AskView(session: AskSession.preview, onClose: {}, onResize: { _ in }).padding(30)
+        default: ContentView()
+        }
+        #else
+        ContentView()
+        #endif
+    }
+}

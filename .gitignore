@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+build/
+
+# Cursor themes are not distributed with Duckey: people add their own.
+Themes/

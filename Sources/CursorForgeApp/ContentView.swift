@@ -1,0 +1,276 @@
+import CursorCore
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        NavigationSplitView {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: 250, ideal: 280)
+        } detail: {
+            ZStack {
+                Saku.night.ignoresSafeArea()
+                if let item = model.selectedItem {
+                    ThemeDetail(item: item)
+                } else {
+                    EmptyLibrary()
+                }
+            }
+        }
+        .tint(Saku.teal)
+        .preferredColorScheme(.dark)
+        .toolbar {
+            ToolbarItemGroup {
+                Button { model.addTheme() } label: { Label("Add Theme", systemImage: "plus") }
+                    .help("Add a theme folder to your library")
+                Button { model.reset() } label: { Label("Use macOS Cursors", systemImage: "arrow.uturn.backward") }
+                    .help("Go back to the standard macOS cursors")
+                    .disabled(model.activeURL == nil)
+            }
+        }
+        .alert(item: $model.alert) { a in
+            Alert(title: Text(a.title), message: Text(a.message))
+        }
+        .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Sidebar
+
+struct Sidebar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        // A custom list (not `List`) so the system selection highlight doesn't
+        // fight the outlined "slot" selection style.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Logo()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 6).padding(.top, 4).padding(.bottom, 16)
+                Text("MY THEMES · \(model.themes.count)")
+                    .font(Saku.body(11, .heavy))
+                    .foregroundStyle(Saku.muted)
+                    .padding(.leading, 6)
+                ForEach(model.themes) { item in
+                    Button { model.selection = item.id } label: {
+                        ThemeRow(item: item, active: model.isActive(item), selected: model.selection == item.id)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Apply") { model.apply(item) }.disabled(item.theme == nil)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                        Divider()
+                        Button("Move to Trash", role: .destructive) { model.remove(item) }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(Saku.panel.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) { HelperCard().padding(12) }
+    }
+}
+
+/// "CURSOR / FORGE" stacked sticker logo.
+/// Classic wordmark: just the app name in the system font.
+struct Logo: View {
+    var size: CGFloat = 20
+
+    var body: some View {
+        Text("Duckey")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.white)
+    }
+}
+
+struct ThemeRow: View {
+    let item: ThemeItem
+    let active: Bool
+    let selected: Bool
+    var compact = false
+
+    var body: some View {
+        let slot: CGFloat = compact ? 38 : 48
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Saku.cream)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white, lineWidth: 3)
+                if let arrow = item.theme?.cursors.first(where: { $0.names.contains(KnownCursors.arrow) }) ?? item.theme?.cursors.first {
+                    AnimatedCursor(cursor: arrow, size: slot * 0.66)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+            .frame(width: slot, height: slot)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.3)).offset(y: 3))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).font(Saku.body(15, .heavy)).foregroundStyle(.white).lineLimit(1)
+                Text(item.error == nil ? (item.author ?? "Unknown author") : "Can't be loaded")
+                    .font(Saku.body(11, .medium)).foregroundStyle(Saku.muted).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if active { Chip(systemImage: "bolt.fill", text: "On", color: .pink) }
+        }
+        .padding(compact ? 7 : 10)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(selected ? Saku.panelHigh : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(selected ? Saku.teal : .clear, lineWidth: 3)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+struct HelperCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("KEEP APPLIED").font(Saku.body(13, .heavy)).foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
+                Text(model.helperRunning ? "Fixes resets, runs at login" : "Off: may revert after sleep")
+                    .font(Saku.body(11, .medium)).foregroundStyle(Saku.muted).lineLimit(2)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            Toggle("", isOn: Binding(get: { model.helperRunning }, set: { model.setHelper($0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(Saku.teal)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Saku.night))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Saku.line))
+    }
+}
+
+// MARK: - Detail
+
+struct ThemeDetail: View {
+    @EnvironmentObject var model: AppModel
+    let item: ThemeItem
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                Hero(item: item)
+                if let theme = item.theme {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        SectionTitle(text: "Cursors")
+                        Text("Hover a card to try it on")
+                            .font(Saku.body(14, .semibold)).foregroundStyle(Saku.muted)
+                    }
+                    Panel(padding: 22) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 16)], alignment: .leading, spacing: 20) {
+                            ForEach(Array(theme.displayCursors.enumerated()), id: \.offset) { _, cursor in
+                                CursorTile(cursor: cursor, tint: theme.tint)
+                            }
+                        }
+                    }
+                } else if let error = item.error {
+                    Panel { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Saku.sand) }
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(item.name)
+    }
+}
+
+struct Hero: View {
+    @EnvironmentObject var model: AppModel
+    let item: ThemeItem
+
+    var body: some View {
+        let active = model.isActive(item)
+        let arrow = item.theme?.cursors.first(where: { $0.names.contains(KnownCursors.arrow) }) ?? item.theme?.cursors.first
+
+        Panel(padding: 26) {
+            HStack(alignment: .center, spacing: 26) {
+                // Sticker-style preview bubble.
+                ZStack {
+                    Circle().fill(Saku.cream)
+                    Circle().strokeBorder(.white, lineWidth: 6)
+                    if let arrow { AnimatedCursor(cursor: arrow, size: 92) }
+                }
+                .frame(width: 140, height: 140)
+                .background(Circle().fill(.black.opacity(0.3)).offset(y: 6))
+                .tryOn(arrow)
+                .help("Hover to try it on")
+
+                VStack(alignment: .leading, spacing: 12) {
+                    if active {
+                        Chip(systemImage: "checkmark.seal.fill", text: "Applied now", color: .teal)
+                    }
+                    Text(item.name.uppercased())
+                        .font(Saku.display(40))
+                        .foregroundStyle(.white)
+                        .shadow(color: .white.opacity(0.35), radius: 6)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Text(item.author ?? "Unknown author")
+                        .font(Saku.body(15, .semibold))
+                        .foregroundStyle(Saku.muted)
+                    if let theme = item.theme {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { chips(theme) }
+                            VStack(alignment: .leading, spacing: 8) { chips(theme) }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 10)
+
+                VStack(spacing: 14) {
+                    Button { model.apply(item) } label: {
+                        Label(active ? "Reapply" : "Apply Theme", systemImage: active ? "arrow.clockwise" : "wand.and.stars")
+                    }
+                    .buttonStyle(AppButtonStyle(color: .teal, size: 14))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(item.theme == nil || model.busy)
+
+                    if active {
+                        Button { model.reset() } label: { Label("Turn Off", systemImage: "power") }
+                            .buttonStyle(AppButtonStyle(color: .sand, size: 13))
+                    }
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder private func chips(_ theme: LoadedTheme) -> some View {
+        Chip(systemImage: "square.grid.2x2.fill", text: "\(theme.cursors.count) designs")
+        Chip(systemImage: "cursorarrow.rays", text: "\(theme.allNames.count) types")
+        if let longest = theme.cursors.map(\.frames).max(), longest > 1 {
+            Chip(systemImage: "sparkles", text: "Animated", color: .pink)
+        }
+    }
+}
+
+// MARK: - Empty state
+
+struct EmptyLibrary: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Logo(size: 28)
+            Text("Make your cursor cute.").font(Saku.display(24)).foregroundStyle(.white)
+            Text("Add a theme folder to start your collection.").font(Saku.body(15)).foregroundStyle(Saku.muted)
+            Button { model.addTheme() } label: { Label("Add Theme", systemImage: "plus") }
+                .buttonStyle(AppButtonStyle(color: .teal, size: 14))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
