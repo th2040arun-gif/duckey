@@ -35,6 +35,7 @@ struct MenuBarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            UpdateBanner()
             if showPreview { activeCard }
             if showThemes { themeList }
             if showHelper { HelperCard() }

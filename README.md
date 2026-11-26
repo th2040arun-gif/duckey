@@ -8,9 +8,12 @@ Duckey comes as a Mac app (`Duckey.app`) with a command-line tool and a small
 background helper inside. (Its internal name is still CursorForge, so you'll see
 that in folder and setting names.)
 
-> **No cursor themes are included.** Add your own theme folders (see
-> [Theme format](#theme-format)), convert a Windows cursor pack with
-> `Tools/ani2theme.py`, or make a test theme with `Tools/make_demo_theme.py`.
+> **Built-in theme:** Duckey comes with its own **Duckey** cursor theme (drawn
+> from the app's duck), which is applied on the very first launch. Deleting it
+> keeps it deleted. To add more, click **+** (Add Theme) and choose a
+> Windows cursor pack (a folder of `.ani` / `.cur` files, or its `.zip`, as
+> downloaded from sites like rw-designer.com), which Duckey converts
+> automatically, or a Duckey theme folder (see [Theme format](#theme-format)).
 
 ## Install
 
@@ -66,7 +69,10 @@ ignore case, so `cursorforge` would overwrite `CursorForge`.
   a green check.
 - The detail view shows every cursor in the selected theme, animated, with an
   **Apply** button.
-- **+** adds a theme folder (also **File → Add Theme…**, ⌘O).
+- **+** adds a theme: a Duckey theme folder, a Windows cursor pack folder
+  (`.ani` / `.cur`, mapped via its `install.inf`, `.crs`, or file names), or a
+  `.zip` of either (also **File → Add Theme…**, ⌘O).
+- **Delete** (on a theme's page, ⌘⌫, or right-click) moves a theme to the Trash.
 - **↺** goes back to the macOS cursors (⌘⇧R).
 - **Keep theme applied** turns the background helper on or off. When the app is
   updated, it replaces the helper with its new version on next launch.
@@ -86,6 +92,7 @@ The tool is at `/Applications/Duckey.app/Contents/Helpers/cursorforge`
 (or `.build/debug/cursorforge` after `swift build`).
 
 ```bash
+cursorforge add pack.zip                    # add a theme or Windows cursor pack
 cursorforge list                            # installed themes
 cursorforge apply MyTheme.cursortheme       # apply now
 cursorforge helper install                  # keep it applied, start at login
@@ -176,6 +183,39 @@ What testing on macOS 27 showed:
   theme after wake, display changes, Space switches and user switches, and
   checks every 10 seconds for resets that come without a notification. The
   check is a single lookup, so it costs almost nothing.
+
+## Updates
+
+Duckey checks this repository's latest GitHub release at launch and then once a
+day (**Settings → Updates**, or **Duckey → Check for Updates…**). When a newer
+version exists, a banner offers **Install**, which:
+
+1. downloads the release's `.dmg`,
+2. checks its SHA-256 against the published `.sha256` file (or the checksum in
+   the release notes),
+3. checks that the app inside is validly signed **with the same certificate as
+   the running Duckey**, and
+4. replaces Duckey in place and relaunches it.
+
+A download that fails any check is refused, so a release uploaded by someone
+else, or a tampered file, is never installed. Drafts and pre-releases are ignored.
+
+### Publishing an update
+
+```bash
+Scripts/release.sh 1.1 "What's new in this version"
+```
+
+The working tree must be clean, and the version must be higher than `VERSION`.
+The script writes the new version to `VERSION`, builds and signs the app and
+`.dmg` (notarizing too, once that setup is done), commits "Release v1.1", tags
+and pushes it, then creates the GitHub release with the `.dmg` and its
+`.sha256`. Release from the Mac that holds the signing certificate: installed
+copies only accept updates signed with it.
+
+If you switch to a Developer ID certificate later, installed copies signed with
+the local certificate can't verify the first Developer ID release. Install that
+one update by hand from the release page; later updates install automatically again.
 
 ## Sharing Duckey (signing and notarization)
 

@@ -17,6 +17,11 @@ enum Pref {
     static let palette = "appPalette"
     static let askEnabled = "askEnabled"
     static let askShortcut = "askShortcut"
+    static let askModel = "askModel"
+    static let didFirstLaunch = "didFirstLaunch"
+    static let deletedBundledThemes = "deletedBundledThemes"
+    static let autoUpdateCheck = "autoUpdateCheck"
+    static let lastUpdateCheck = "lastUpdateCheck"
 }
 
 /// Rebuilds a view tree when the colour palette changes, or when the macOS

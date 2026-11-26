@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var loginError: String?
     @AppStorage(Pref.askEnabled) private var askEnabled = true
     @AppStorage(Pref.askShortcut) private var askShortcut = AskShortcut.optionSpace.rawValue
+    @AppStorage(Pref.askModel) private var askModel = AskModel.sonnet.rawValue
     @State private var shortcutError: String?
     @State private var accessibilityOK = SelectionReader.isTrusted
     @State private var claudeSignedIn: Bool?
@@ -40,6 +41,14 @@ struct SettingsView: View {
                             .frame(width: 130)
                         }
                         .disabled(!askEnabled)
+                        SettingRow(icon: "cpu", title: "Model",
+                                   detail: (AskModel(rawValue: askModel) ?? .sonnet).detail + ". Also changeable in the ask bar.") {
+                            Picker("", selection: $askModel) {
+                                ForEach(AskModel.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            .frame(width: 190)
+                        }
+                        .disabled(!askEnabled)
                         SettingRow(icon: accessibilityOK ? "checkmark.shield.fill" : "hand.raised.fill",
                                    title: "Accessibility",
                                    detail: accessibilityOK ? "Allowed: Duckey can read your selection."
@@ -56,6 +65,9 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                SectionTitle(text: "Updates")
+                Panel(padding: 18) { UpdateSettings() }
 
                 SectionTitle(text: "Menu Bar")
                 Panel(padding: 18) {

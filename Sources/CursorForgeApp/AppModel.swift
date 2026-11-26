@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import CursorCore
 import Foundation
@@ -23,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var helperRunning = false
     @Published var selection: ThemeItem.ID?
     @Published var alert: AppAlert?
+    /// The theme waiting for "Delete?" confirmation.
+    @Published var pendingDelete: ThemeItem?
     @Published private(set) var busy = false
 
     struct AppAlert: Identifiable {
@@ -36,8 +39,25 @@ final class AppModel: ObservableObject {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/cursorforge-helper")
     }
 
+    /// Themes that ship inside the app (the built-in Duckey theme).
+    private var bundledThemesFolder: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Themes", isDirectory: true)
+    }
+
     init() {
+        let defaults = UserDefaults.standard
+        // Add (or refresh) the built-in Duckey theme, unless the user deleted it.
+        let deleted = Set(defaults.stringArray(forKey: Pref.deletedBundledThemes) ?? [])
+        ThemeLibrary.installBundled(from: bundledThemesFolder, skip: deleted)
         reload()
+
+        // Very first launch with nothing applied yet: start with the Duckey cursor.
+        if !defaults.bool(forKey: Pref.didFirstLaunch) {
+            defaults.set(true, forKey: Pref.didFirstLaunch)
+            if activeURL == nil, let duckey = themes.first(where: { $0.url.lastPathComponent == "Duckey.cursortheme" }) {
+                apply(duckey)
+            }
+        }
         selection = themes.first(where: { isActive($0) })?.id ?? themes.first?.id
         // After an app update, refresh the helper copy so it runs the new code.
         if helperRunning, HelperManager.needsUpdate(from: bundledHelper) {
@@ -89,10 +109,11 @@ final class AppModel: ObservableObject {
     func addTheme() {
         let panel = NSOpenPanel()
         panel.title = "Add Cursor Theme"
-        panel.message = "Choose a theme folder (it contains a theme.json file)."
+        panel.message = "Choose a Duckey theme, a Windows cursor pack folder (.ani / .cur files), or a .zip of either."
         panel.prompt = "Add"
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.folder, .zip]
         panel.allowsMultipleSelection = true
         panel.treatsFilePackagesAsDirectories = false
         guard panel.runModal() == .OK else { return }
@@ -103,12 +124,24 @@ final class AppModel: ObservableObject {
         if let added { selection = added.path }
     }
 
+    /// Moves a theme to the Trash (recoverable). If it's applied, the standard
+    /// macOS cursors are restored first.
     func remove(_ item: ThemeItem) {
         let wasActive = isActive(item)
-        perform("Couldn't remove “\(item.name)”") {
+        let index = themes.firstIndex(of: item)
+        perform("Couldn't delete “\(item.name)”") {
             if wasActive { try CursorController.deactivate() }
             try ThemeLibrary.remove(item.url)
         }
+        // A deleted built-in theme shouldn't come back at the next launch.
+        let folder = item.url.lastPathComponent
+        if FileManager.default.fileExists(atPath: bundledThemesFolder.appendingPathComponent(folder).path) {
+            var deleted = UserDefaults.standard.stringArray(forKey: Pref.deletedBundledThemes) ?? []
+            if !deleted.contains(folder) { deleted.append(folder) }
+            UserDefaults.standard.set(deleted, forKey: Pref.deletedBundledThemes)
+        }
+        // Select the neighbouring theme so the window isn't left empty.
+        if let index, !themes.isEmpty { selection = themes[min(index, themes.count - 1)].id }
     }
 
     func revealThemesFolder() {

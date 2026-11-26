@@ -10,7 +10,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-VERSION="1.0"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"   # e.g. 1.1, bumped by Scripts/release.sh
+# GitHub repository that Duckey checks for updates (owner/name).
+UPDATE_REPO="${DUCKEY_UPDATE_REPO:-th2040arun-gif/duckey}"
 BUILD_NUMBER="$(date +%Y%m%d%H%M)"
 APP="$ROOT/build/Duckey.app"
 
@@ -35,6 +37,10 @@ rm -rf "$ICONSET"
 python3 -P "$ROOT/Tools/make_icon.py" "$ICONSET" >/dev/null
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
+echo "→ Drawing the built-in Duckey cursor theme"
+mkdir -p "$APP/Contents/Resources/Themes"
+python3 -P "$ROOT/Tools/make_duckey_theme.py" "$APP/Contents/Resources/Themes/Duckey.cursortheme" >/dev/null
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -52,6 +58,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key>  <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>    <true/>
     <key>NSHumanReadableCopyright</key>   <string>© $(date +%Y)</string>
+    <key>DuckeyUpdateRepo</key>           <string>$UPDATE_REPO</string>
 </dict>
 </plist>
 PLIST

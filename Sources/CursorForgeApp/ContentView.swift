@@ -32,6 +32,18 @@ struct ContentView: View {
         .alert(item: $model.alert) { a in
             Alert(title: Text(a.title), message: Text(a.message))
         }
+        .confirmationDialog(
+            "Delete “\(model.pendingDelete?.name ?? "")”?",
+            isPresented: Binding(get: { model.pendingDelete != nil }, set: { if !$0 { model.pendingDelete = nil } }),
+            presenting: model.pendingDelete
+        ) { item in
+            Button("Move to Trash", role: .destructive) { model.remove(item) }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(model.isActive(item)
+                 ? "This theme is applied now, so your cursor will go back to the standard macOS cursors. You can restore the theme from the Trash."
+                 : "The theme moves to the Trash, so you can restore it from there.")
+        }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
     }
 }
@@ -62,7 +74,7 @@ struct Sidebar: View {
                         Button("Apply") { model.apply(item) }.disabled(item.theme == nil)
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                         Divider()
-                        Button("Move to Trash", role: .destructive) { model.remove(item) }
+                        Button("Delete Theme…", role: .destructive) { model.pendingDelete = item }
                     }
                 }
             }
@@ -70,7 +82,13 @@ struct Sidebar: View {
             .padding(.vertical, 8)
         }
         .background(Saku.panel.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) { HelperCard().padding(12) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                UpdateBanner()
+                HelperCard()
+            }
+            .padding(12)
+        }
     }
 }
 
@@ -243,6 +261,10 @@ struct Hero: View {
                         Button { model.reset() } label: { Label("Turn Off", systemImage: "power") }
                             .buttonStyle(AppButtonStyle(color: .sand, size: 13))
                     }
+                    Button { model.pendingDelete = item } label: { Label("Delete", systemImage: "trash") }
+                        .buttonStyle(AppButtonStyle(color: .grey, size: 13))
+                        .help("Move this theme to the Trash")
+                        .disabled(model.busy)
                 }
                 .fixedSize()
             }

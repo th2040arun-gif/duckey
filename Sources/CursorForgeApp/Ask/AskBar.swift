@@ -20,6 +20,12 @@ final class AskSession: ObservableObject {
     /// How many web searches Claude ran, and how many cited links weren't in their results.
     @Published var searchCount = 0
     @Published var droppedSources = 0
+    /// Which Claude model to ask; the last choice is remembered.
+    @Published var model = AskModel.saved {
+        didSet { UserDefaults.standard.set(model.rawValue, forKey: Pref.askModel) }
+    }
+    /// The model Claude Code reports it actually used, for the "Answered by" line.
+    @Published var answeredBy: String?
 
     private let runner = ClaudeRunner()
 
@@ -37,10 +43,13 @@ final class AskSession: ObservableObject {
         sources = []
         searchCount = 0
         droppedSources = 0
-        phase = .working("Thinking…")
-        runner.run(selection: selection, question: question) { [weak self] event in
+        answeredBy = nil
+        phase = .working("Asking \(model.title)…")
+        runner.run(selection: selection, question: question, model: model) { [weak self] event in
             guard let self else { return }
             switch event {
+            case .started(let modelID):
+                self.answeredBy = AskModel.displayName(for: modelID)
             case .searching(let q):
                 self.phase = .working(q.map { "Searching the web for “\($0)”…" } ?? "Searching the web…")
             case .reading(let url):
@@ -82,6 +91,8 @@ final class AskSession: ObservableObject {
         let parts = AnswerParser.split(sample)
         s.answer = parts.body
         s.sources = parts.sources
+        s.answeredBy = "Sonnet 5.5"
+        s.searchCount = 1
         return s
     }
     #endif
@@ -271,6 +282,7 @@ struct AskView: View {
                 .onSubmit { session.ask() }
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Saku.panel))
+            modelMenu
             Button { session.ask() } label: { Image(systemName: "arrow.up") }
                 .buttonStyle(AppButtonStyle(color: .teal, size: 12))
                 .disabled(isWorking)
@@ -333,6 +345,11 @@ struct AskView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Saku.panel))
         }
         if case .answered = session.phase {
+            if let by = session.answeredBy {
+                Label("Answered by \(by)" + (session.searchCount > 0 ? " · \(session.searchCount) web search\(session.searchCount == 1 ? "" : "es")" : ""),
+                      systemImage: "checkmark.seal")
+                    .font(.system(size: 11)).foregroundStyle(Saku.muted)
+            }
             if session.searchCount == 0 {
                 Label("No web search was run, so this answer is from Claude's own knowledge and has no sources.",
                       systemImage: "exclamationmark.circle")
@@ -347,6 +364,20 @@ struct AskView: View {
     }
 
     private var isWorking: Bool { if case .working = session.phase { true } else { false } }
+
+    /// Compact model chooser next to the question box.
+    private var modelMenu: some View {
+        Picker("Model", selection: $session.model) {
+            ForEach(AskModel.allCases) { option in
+                Text(option.title).tag(option)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(isWorking)
+        .help("Which Claude model answers: \(session.model.detail)")
+    }
 
     private func markdown(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
@@ -385,6 +416,31 @@ struct AskView: View {
             notice("Claude Code isn't installed, so Duckey can't reach Claude.", icon: "exclamationmark.triangle.fill")
         case .timedOut:
             notice("Claude took too long to answer. Try again.", icon: "clock.badge.exclamationmark")
+        case .needsNewerClaudeCode:
+            VStack(alignment: .leading, spacing: 8) {
+                notice("\(session.model.title) needs a newer version of Claude Code.", icon: "arrow.up.circle")
+                Text("Update it by running this in Terminal, or pick another model above.")
+                    .font(.system(size: 12)).foregroundStyle(Saku.muted)
+                HStack {
+                    Text("claude update").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Saku.panel))
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("claude update", forType: .string)
+                    }
+                    .buttonStyle(AppButtonStyle(color: .grey, size: 11))
+                    Button("Use Opus 5") { session.model = .opusPrevious; session.ask() }
+                        .buttonStyle(AppButtonStyle(color: .teal, size: 11))
+                }
+            }
+        case .modelUnavailable(let text):
+            VStack(alignment: .leading, spacing: 8) {
+                notice("\(session.model.title) isn't available on your Claude account right now.", icon: "lock.circle")
+                Text(text).font(.system(size: 11)).foregroundStyle(Saku.muted).fixedSize(horizontal: false, vertical: true)
+                Button("Use Sonnet 5.5 instead") { session.model = .sonnet; session.ask() }
+                    .buttonStyle(AppButtonStyle(color: .teal, size: 11))
+            }
         case .message(let text):
             notice(text, icon: "exclamationmark.triangle.fill")
         }

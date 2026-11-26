@@ -5,6 +5,7 @@ import Foundation
 /// use web search and web fetch: it can't read files or run commands.
 final class ClaudeRunner {
     enum Event {
+        case started(model: String)   // the model Claude Code is actually using
         case searching(String?)       // a web search started (query if known)
         case reading(String?)         // a page is being fetched
         case text(String)             // the answer so far
@@ -18,6 +19,8 @@ final class ClaudeRunner {
         case notInstalled
         case notSignedIn
         case timedOut
+        case needsNewerClaudeCode     // the chosen model needs `claude update`
+        case modelUnavailable(String) // e.g. needs usage credits on this account
         case message(String)
     }
 
@@ -70,7 +73,7 @@ final class ClaudeRunner {
         """
     }
 
-    func run(selection: String, question: String, onEvent: @escaping (Event) -> Void) {
+    func run(selection: String, question: String, model: AskModel, onEvent: @escaping (Event) -> Void) {
         guard let exe = Self.executable else { onEvent(.failed(.notInstalled)); return }
         cancel()
         finished = false
@@ -95,6 +98,7 @@ final class ClaudeRunner {
             "--no-session-persistence",
             "--system-prompt", Self.systemPrompt,
         ]
+        if !model.modelID.isEmpty { p.arguments! += ["--model", model.modelID] }
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["HOME"] = home
@@ -162,6 +166,10 @@ final class ClaudeRunner {
 
     private func handle(_ obj: [String: Any], _ onEvent: (Event) -> Void) {
         switch obj["type"] as? String {
+        case "system":
+            if obj["subtype"] as? String == "init", let model = obj["model"] as? String {
+                onEvent(.started(model: model))
+            }
         case "stream_event":
             // Live text as it's written.
             if let event = obj["event"] as? [String: Any],
@@ -201,7 +209,12 @@ final class ClaudeRunner {
             let text = (obj["result"] as? String) ?? latestText
             if obj["is_error"] as? Bool == true {
                 let lower = text.lowercased()
-                if lower.contains("authenticate") || lower.contains("log in") || lower.contains("login")
+                if lower.contains("does not support this model") || lower.contains("or newer is required") {
+                    finish(.failed(.needsNewerClaudeCode), onEvent)
+                } else if lower.contains("usage credits") || lower.contains("not available") || lower.contains("model not found")
+                            || lower.contains("invalid model") {
+                    finish(.failed(.modelUnavailable(text)), onEvent)
+                } else if lower.contains("authenticate") || lower.contains("log in") || lower.contains("login")
                     || lower.contains("oauth") || lower.contains("not logged") {
                     finish(.failed(.notSignedIn), onEvent)
                 } else {

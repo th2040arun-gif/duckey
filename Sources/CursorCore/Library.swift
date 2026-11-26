@@ -12,10 +12,65 @@ public enum ThemeLibrary {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    /// Validates a theme folder, then copies it into the library (replacing a
-    /// theme with the same folder name). Returns the installed copy.
+    /// Adds a theme to the library and returns the installed copy. Accepts:
+    ///  - a Duckey theme folder (with theme.json),
+    ///  - a Windows cursor pack folder (.ani/.cur files), converted automatically,
+    ///  - a .zip of either (also when the zip holds a single folder).
     @discardableResult
     public static func install(from source: URL) throws -> URL {
+        let fm = FileManager.default
+        var scratch: URL?
+        defer { if let scratch { try? fm.removeItem(at: scratch) } }
+
+        var folder = source
+        if source.pathExtension.lowercased() == "zip" {
+            let unzipped = fm.temporaryDirectory.appendingPathComponent("duckey-import-\(UUID().uuidString)")
+            scratch = unzipped
+            try fm.createDirectory(at: unzipped, withIntermediateDirectories: true)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            p.arguments = ["-x", "-k", source.path, unzipped.path]
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { throw CursorError.invalidTheme("couldn't unzip \(source.lastPathComponent)") }
+            folder = unzipped
+        }
+        folder = themeOrPackFolder(in: folder) ?? folder
+
+        let hasManifest = fm.fileExists(atPath: folder.appendingPathComponent("theme.json").path)
+        let baseName = (source.pathExtension.lowercased() == "zip"
+                        ? source.deletingPathExtension().lastPathComponent
+                        : folder.lastPathComponent)
+        if !hasManifest {
+            guard WindowsImport.looksLikePack(folder) else {
+                throw CursorError.invalidTheme("\(source.lastPathComponent) isn't a Duckey theme (no theme.json) and has no Windows cursor files (.ani or .cur)")
+            }
+            let converted = fm.temporaryDirectory
+                .appendingPathComponent("duckey-convert-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent(baseName.hasSuffix(".cursortheme") ? baseName : baseName + ".cursortheme")
+            if scratch == nil { scratch = converted.deletingLastPathComponent() }
+            try WindowsImport.convert(pack: folder, to: converted)
+            defer { try? fm.removeItem(at: converted.deletingLastPathComponent()) }
+            return try copyIntoLibrary(converted)
+        }
+        return try copyIntoLibrary(folder)
+    }
+
+    /// The folder itself if it holds a theme or cursor files, else its only subfolder that does.
+    private static func themeOrPackFolder(in folder: URL) -> URL? {
+        let fm = FileManager.default
+        func usable(_ url: URL) -> Bool {
+            fm.fileExists(atPath: url.appendingPathComponent("theme.json").path) || WindowsImport.looksLikePack(url)
+        }
+        if usable(folder) { return folder }
+        let subfolders = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && $0.lastPathComponent != "__MACOSX" }
+        let candidates = subfolders.filter(usable)
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    private static func copyIntoLibrary(_ source: URL) throws -> URL {
         _ = try LoadedTheme.load(from: source)
         let fm = FileManager.default
         var name = source.lastPathComponent
@@ -28,6 +83,26 @@ public enum ThemeLibrary {
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
         try fm.moveItem(at: staging, to: dest)
         return dest
+    }
+
+    /// Copies themes that ship inside the app (Contents/Resources/Themes) into the
+    /// library: new ones, and ones whose bundled `version` is newer than the copy
+    /// installed. A theme the user deleted stays deleted (`skip`).
+    /// Returns the URLs of themes that were added or refreshed.
+    @discardableResult
+    public static func installBundled(from folder: URL, skip: Set<String> = []) -> [URL] {
+        let fm = FileManager.default
+        let bundled = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "cursortheme" }
+        var changed: [URL] = []
+        for source in bundled where !skip.contains(source.lastPathComponent) {
+            guard let new = try? LoadedTheme.load(from: source) else { continue }
+            let dest = AppPaths.themesDir.appendingPathComponent(source.lastPathComponent, isDirectory: true)
+            if let existing = try? LoadedTheme.load(from: dest),
+               (existing.manifest.version ?? 0) >= (new.manifest.version ?? 0) { continue }
+            if let url = try? copyIntoLibrary(source) { changed.append(url) }
+        }
+        return changed
     }
 
     /// Moves an installed theme to the Trash.

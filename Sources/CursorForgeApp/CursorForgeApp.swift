@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if inMenuBar && defaults.bool(forKey: Pref.hideDockIcon) { DockIcon.apply(hidden: true) }
         // Global "ask Claude about the selection" shortcut.
         AskController.shared.configure()
+        // Look for new releases on GitHub (at launch, then daily).
+        Updater.shared.startAutomaticChecks()
     }
 
     /// Clicking the Dock icon (or reopening from Finder) with no window open shows the main window again.
@@ -37,8 +39,17 @@ struct CursorForgeApp: App {
         .defaultSize(width: 1000, height: 660)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updater.shared.check() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add Theme…") { model.addTheme() }.keyboardShortcut("o")
+            }
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Delete Theme…") { model.pendingDelete = model.selectedItem }
+                    .keyboardShortcut(.delete, modifiers: .command)
+                    .disabled(model.selectedItem == nil)
             }
             CommandGroup(after: .newItem) {
                 Button("Show Themes Folder") { model.revealThemesFolder() }

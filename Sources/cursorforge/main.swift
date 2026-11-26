@@ -8,6 +8,7 @@ USAGE
   cursorforge apply <theme-folder>    Apply a theme now and keep it applied
   cursorforge reset                   Go back to the standard macOS cursors
   cursorforge status                  Show the active theme and what macOS has registered
+  cursorforge add <folder-or-zip>     Add a theme or Windows cursor pack to the library
   cursorforge list                    List installed themes
   cursorforge validate <theme-folder> Check a theme without applying it
   cursorforge defaults save           Re-save macOS's built-in cursors (do this right after logging in)
@@ -67,6 +68,11 @@ do {
         }
         let missing = CursorEngine.systemSupport().filter { !$0.1 }.map(\.0)
         if !missing.isEmpty { print("\nWarning: macOS is missing \(missing.joined(separator: ", "))") }
+
+    case "add":
+        let installed = try ThemeLibrary.install(from: themeURL(args.dropFirst().first))
+        let theme = try LoadedTheme.load(from: installed)
+        print("Added “\(theme.name)” (\(theme.cursors.count) designs covering \(theme.allNames.count) cursor types) to your library.")
 
     case "list":
         let active = CursorController.activeThemeURL?.standardizedFileURL
