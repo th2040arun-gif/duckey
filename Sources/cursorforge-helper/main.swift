@@ -22,10 +22,15 @@ final class Helper {
         guard let path = Config.load().activeTheme else {
             if theme != nil { log("No active theme; leaving system cursors in place.") }
             theme = nil
+            if SystemDefaults.saveIfPristine(activeTheme: nil) { log("Saved a copy of the macOS cursors.") }
             return
         }
         do {
             let loaded = try LoadedTheme.load(from: URL(fileURLWithPath: path))
+            // At login macOS has just restored its own cursors: if Duckey has no
+            // usable copy of them yet, save one before the theme covers them,
+            // so Turn Off works without logging out again.
+            if SystemDefaults.saveIfPristine(activeTheme: loaded) { log("Saved a copy of the macOS cursors.") }
             theme = loaded
             try CursorEngine.applySavingDefaults(loaded)
             log("Applied “\(loaded.name)”.")

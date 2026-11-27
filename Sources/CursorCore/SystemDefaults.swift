@@ -25,13 +25,31 @@ public enum SystemDefaults {
         FileManager.default.fileExists(atPath: url.appendingPathComponent("theme.json").path)
     }
 
-    /// Saves the current built-in cursors, unless a copy already exists or a
-    /// CursorForge theme is active (then the slots hold our art, not Apple's).
+    /// True when a saved copy exists and it can put the arrow back, the one
+    /// slot that otherwise stays themed until the next login.
+    public static var isUsable: Bool {
+        guard let saved = load() else { return false }
+        return saved.cursors.contains { $0.names.contains(KnownCursors.arrow) }
+    }
+
+    /// Saves the current built-in cursors, unless a usable copy already exists
+    /// or a Duckey theme is active (then the slots hold our art, not Apple's).
     @discardableResult
     public static func saveIfNeeded() throws -> Bool {
-        guard !isSaved, Config.load().activeTheme == nil else { return false }
+        guard !isUsable, Config.load().activeTheme == nil else { return false }
         try save()
         return true
+    }
+
+    /// For the helper at login: macOS has just put its own cursors back, so if
+    /// there's no usable copy yet, this is the moment to take one. Skipped when
+    /// `theme` is still showing (the helper restarted mid-session, e.g. after
+    /// an update), because the slots would hold the theme's art.
+    @discardableResult
+    public static func saveIfPristine(activeTheme theme: LoadedTheme?) -> Bool {
+        guard !isUsable else { return false }
+        if let theme, CursorEngine.isApplied(theme) { return false }
+        return (try? save()) != nil
     }
 
     public static func save() throws {
@@ -68,7 +86,7 @@ public enum SystemDefaults {
     }
 
     public static func load() -> LoadedTheme? {
-        isSaved ? try? LoadedTheme.load(from: url) : nil
+        isSaved ? try? LoadedTheme.load(from: url, lenient: true) : nil
     }
 
     private static func writePNG(_ image: CGImage, to url: URL) throws {

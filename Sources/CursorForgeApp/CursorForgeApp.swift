@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let defaults = UserDefaults.standard
@@ -15,6 +16,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Clicking the Dock icon (or reopening from Finder) with no window open shows the main window again.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { true }
 
+    /// Right-clicking the Dock icon: turn the custom cursor off in one click.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let model = AppModel.shared
+        model.reload()
+        let menu = NSMenu()
+        if let active = model.activeItem {
+            let item = NSMenuItem(title: "Turn Off “\(active.name)”", action: #selector(turnOff), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+            menu.addItem(item)
+        } else {
+            let item = NSMenuItem(title: "Using macOS Cursors", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func turnOff() { AppModel.shared.reset() }
+
     /// Keep running in the menu bar after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
@@ -22,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct CursorForgeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
     @AppStorage(Pref.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {

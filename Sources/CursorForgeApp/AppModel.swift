@@ -19,6 +19,9 @@ struct ThemeItem: Identifiable, Hashable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// One model for the whole app, so the Dock menu acts on the same state as the windows.
+    static let shared = AppModel()
+
     @Published private(set) var themes: [ThemeItem] = []
     @Published private(set) var activeURL: URL?
     @Published private(set) var helperRunning = false

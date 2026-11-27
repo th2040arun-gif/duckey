@@ -54,7 +54,12 @@ public struct LoadedTheme {
     /// macOS draws at most this many animation frames per cursor.
     public static let maxFrames = 24
 
-    public static func load(from url: URL) throws -> LoadedTheme {
+    /// `lenient` is for art Duckey captured from WindowServer itself (the saved
+    /// macOS cursors): it skips the frame-count and proportion checks meant for
+    /// hand-made themes, and drops a cursor that can't be read instead of
+    /// rejecting the whole set. Displays and macOS versions report slightly
+    /// different sizes, and one odd slot must not cost the user their arrow.
+    public static func load(from url: URL, lenient: Bool = false) throws -> LoadedTheme {
         let manifestURL = url.appendingPathComponent("theme.json")
         guard let data = try? Data(contentsOf: manifestURL) else {
             throw CursorError.invalidTheme("no theme.json in \(url.path)")
@@ -68,6 +73,10 @@ public struct LoadedTheme {
         for (i, spec) in manifest.cursors.enumerated() {
             let label = spec.names.first ?? "cursor #\(i)"
             func fail(_ why: String) -> CursorError { .invalidTheme("\(label): \(why)") }
+            if lenient {
+                if let cursor = try? lenientCursor(spec, in: url, fail: fail) { cursors.append(cursor) }
+                continue
+            }
 
             guard !spec.names.isEmpty else { throw fail("needs at least one name") }
             for n in spec.names where !seen.insert(n).inserted { throw fail("\(n) is listed twice") }
@@ -99,6 +108,19 @@ public struct LoadedTheme {
         }
         guard !cursors.isEmpty else { throw CursorError.invalidTheme("theme has no cursors") }
         return LoadedTheme(url: url, manifest: manifest, cursors: cursors)
+    }
+
+    private static func lenientCursor(_ spec: CursorSpec, in url: URL, fail: (String) -> CursorError) throws -> LoadedCursor {
+        guard !spec.names.isEmpty, !spec.images.isEmpty, spec.hotspot.count == 2 else { throw fail("incomplete") }
+        let ps = spec.pointSize ?? [32, 32]
+        guard ps.count == 2, ps[0] > 0, ps[1] > 0 else { throw fail("pointSize must be [w, h]") }
+        let images = try spec.images.map { try loadPNG(url.appendingPathComponent($0), fail: fail) }
+        let frames = max(spec.frames, 1)
+        return LoadedCursor(
+            names: spec.names, images: images, frames: frames,
+            frameDuration: frames == 1 ? 1 : max(spec.frameDuration, 0.01),
+            hotspot: CGPoint(x: spec.hotspot[0], y: spec.hotspot[1]),
+            pointSize: CGSize(width: ps[0], height: ps[1]))
     }
 
     private static func loadPNG(_ url: URL, fail: (String) -> CursorError) throws -> CGImage {

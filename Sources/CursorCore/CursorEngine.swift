@@ -55,8 +55,16 @@ public enum CursorEngine {
         for name in Set(names + KnownCursors.all) { PrivateAPI.remove(name: name) }
         try PrivateAPI.unregisterAll()
         guard let defaults = SystemDefaults.load() else { return false }
-        try apply(defaults)
-        return true
+        // Restore slot by slot: one slot macOS won't take back must not stop
+        // the arrow and text cursor from returning.
+        var arrowRestored = false
+        for cursor in defaults.cursors {
+            for name in cursor.names {
+                guard (try? register(cursor, as: name)) != nil else { continue }
+                if name == KnownCursors.arrow { arrowRestored = true }
+            }
+        }
+        return arrowRestored
     }
 
     /// Saves macOS's built-in cursors (if not done yet), then applies the theme.
