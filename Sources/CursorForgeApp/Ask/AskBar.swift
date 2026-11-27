@@ -115,7 +115,9 @@ final class AskPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        // On every desktop, and kept when switching desktops or apps: it only closes
+        // with its close button, Esc, or the shortcut again.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
     }
 }
 
@@ -148,7 +150,11 @@ final class AskController: NSObject, NSWindowDelegate {
     }
 
     func trigger() {
-        if let panel, panel.isVisible { close(); return } // pressing it again closes the bar
+        if let panel, panel.isVisible {
+            // Pressing it again in the bar closes it; from another app it brings the open bar back.
+            if panel.isKeyWindow { close() } else { panel.orderFrontRegardless(); panel.makeKey() }
+            return
+        }
 
         let selection: SelectionReader.Selection?
         let phase: AskSession.Phase
@@ -204,11 +210,6 @@ final class AskController: NSObject, NSWindowDelegate {
         panel?.contentView = nil
     }
 
-    /// Clicking anywhere else dismisses the bar, unless an answer is still coming.
-    func windowDidResignKey(_ notification: Notification) {
-        if case .working = session?.phase { return }
-        close()
-    }
 }
 
 // MARK: - View
