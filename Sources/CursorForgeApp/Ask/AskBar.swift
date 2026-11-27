@@ -115,9 +115,10 @@ final class AskPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        // On every desktop, and kept when switching desktops or apps: it only closes
-        // with its close button, Esc, or the shortcut again.
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        // Stays on the desktop it was opened on (it doesn't follow you to other
+        // desktops), and stays open when you switch away: it only closes with its
+        // close button, Esc, or the shortcut again.
+        collectionBehavior = [.managed, .fullScreenAuxiliary]
     }
 }
 
@@ -151,9 +152,12 @@ final class AskController: NSObject, NSWindowDelegate {
 
     func trigger() {
         if let panel, panel.isVisible {
-            // Pressing it again in the bar closes it; from another app it brings the open bar back.
-            if panel.isKeyWindow { close() } else { panel.orderFrontRegardless(); panel.makeKey() }
-            return
+            // Pressing it again in the bar closes it; from another app on the same
+            // desktop it brings the open bar back.
+            if panel.isKeyWindow { close(); return }
+            if panel.isOnActiveSpace { panel.orderFrontRegardless(); panel.makeKey(); return }
+            // The open bar is on another desktop: start a new one here instead.
+            close()
         }
 
         let selection: SelectionReader.Selection?
