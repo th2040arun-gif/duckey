@@ -43,7 +43,7 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 320)
-        .background(Saku.night)
+        .background(GlassBackdrop(tint: 0.45))
         .preferredColorScheme(.dark)
         .onAppear { model.reload() }
     }
@@ -63,8 +63,8 @@ struct MenuBarPanel: View {
     @ViewBuilder private var activeCard: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(Saku.cream)
-                Circle().strokeBorder(.white, lineWidth: 4)
+                Circle().fill(Saku.cream.opacity(0.85))
+                Circle().strokeBorder(.white.opacity(0.75), lineWidth: 1.5)
                 if let arrow = model.activeItem?.theme.flatMap({ $0.cursors.first { $0.names.contains(KnownCursors.arrow) } ?? $0.cursors.first }) {
                     AnimatedCursor(cursor: arrow, size: 40)
                 } else {
@@ -72,7 +72,7 @@ struct MenuBarPanel: View {
                 }
             }
             .frame(width: 64, height: 64)
-            .background(Circle().fill(.black.opacity(0.3)).offset(y: 3))
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
             VStack(alignment: .leading, spacing: 4) {
                 Text(model.activeItem == nil ? "NOW USING" : "APPLIED NOW")
                     .font(Saku.body(10, .heavy)).foregroundStyle(Saku.teal)
@@ -84,7 +84,7 @@ struct MenuBarPanel: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Saku.panel))
+        .glass(cornerRadius: 22, shadow: false)
     }
 
     private var themeList: some View {

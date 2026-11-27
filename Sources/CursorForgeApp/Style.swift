@@ -137,14 +137,15 @@ struct AppButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         let shape = RoundedRectangle(cornerRadius: size * 0.5, style: .continuous)
-        let fill: Color = color.isFilled ? Saku.teal : Saku.panelHigh
         configuration.label
             .font(.system(size: size, weight: .semibold))
             .labelStyle(.titleAndIcon)
             .foregroundStyle(.white)
             .padding(.horizontal, size * 1.05)
             .padding(.vertical, size * 0.5)
-            .background(shape.fill(fill))
+            // Accent buttons are glass tinted with the theme colour; the others are clear glass.
+            .background(shape.fill(color.isFilled ? Saku.teal.opacity(0.55) : .clear))
+            .modifier(GlassModifier(shape: shape, shadow: false))
             .overlay(shape.fill(.black.opacity(pressed ? 0.18 : 0)))
             .opacity(enabled ? 1 : 0.5)
             .animation(.easeOut(duration: 0.1), value: pressed)
@@ -217,8 +218,94 @@ struct Panel<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Saku.panel))
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Saku.line, lineWidth: 1))
+            .glass(cornerRadius: 30)
+    }
+}
+
+// MARK: - Glass
+
+/// AppKit blur, for the window backdrop (`.behindWindow` blurs the desktop
+/// behind the window; `.withinWindow` blurs the window's own content).
+struct VisualEffect: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    var blending: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        v.material = material
+        v.blendingMode = blending
+    }
+}
+
+/// The frosted backdrop behind every Duckey surface: the desktop shows through
+/// a blur, tinted with the palette, with soft colour glows for the glass
+/// panels on top to refract.
+struct GlassBackdrop: View {
+    /// How much of the palette tint covers the blur (0 = clear glass).
+    var tint: Double = 0.55
+    var glows = true
+
+    var body: some View {
+        ZStack {
+            VisualEffect()
+            LinearGradient(colors: [Saku.night.opacity(tint), Saku.panel.opacity(tint * 0.8)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            if glows {
+                GeometryReader { geo in
+                    let s = max(geo.size.width, geo.size.height)
+                    Circle().fill(Saku.teal.opacity(0.35))
+                        .frame(width: s * 0.55).blur(radius: s * 0.12)
+                        .position(x: geo.size.width * 0.15, y: geo.size.height * 0.1)
+                    Circle().fill(Saku.pink.opacity(0.25))
+                        .frame(width: s * 0.5).blur(radius: s * 0.12)
+                        .position(x: geo.size.width * 0.95, y: geo.size.height * 0.95)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// A pane of frosted glass: blurs what's behind it, with a faint white
+/// sheen, a light-catching rim brighter at the top, and a soft drop shadow.
+struct GlassModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+    var shadow = true
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(tint?.opacity(0.22) ?? .white.opacity(0.06))
+                }
+            }
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08), .white.opacity(0.18)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1)
+            )
+            .clipShape(shape)
+            .shadow(color: .black.opacity(shadow ? 0.22 : 0), radius: 18, y: 8)
+    }
+}
+
+extension View {
+    func glass(cornerRadius: CGFloat, tint: Color? = nil, shadow: Bool = true) -> some View {
+        modifier(GlassModifier(shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                               tint: tint, shadow: shadow))
+    }
+
+    func glassCircle(tint: Color? = nil, shadow: Bool = true) -> some View {
+        modifier(GlassModifier(shape: Circle(), tint: tint, shadow: shadow))
     }
 }
 

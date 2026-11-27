@@ -233,8 +233,9 @@ struct AskView: View {
         .padding(16)
         .frame(width: 480, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Saku.night))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.10)))
+        .background(GlassBackdrop(tint: 0.5).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { onResize(geo.size) }
@@ -281,7 +282,7 @@ struct AskView: View {
                 .focused($focused)
                 .onSubmit { session.ask() }
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Saku.panel))
+                .glass(cornerRadius: 8, shadow: false)
             modelMenu
             Button { session.ask() } label: { Image(systemName: "arrow.up") }
                 .buttonStyle(AppButtonStyle(color: .teal, size: 12))
@@ -342,7 +343,7 @@ struct AskView: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Saku.panel))
+            .glass(cornerRadius: 10, shadow: false)
         }
         if case .answered = session.phase {
             if let by = session.answeredBy {
@@ -404,7 +405,7 @@ struct AskView: View {
                 HStack {
                     Text("claude auth login").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Saku.panel))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.08)))
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString("claude auth login", forType: .string)
@@ -424,7 +425,7 @@ struct AskView: View {
                 HStack {
                     Text("claude update").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Saku.panel))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.08)))
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString("claude update", forType: .string)

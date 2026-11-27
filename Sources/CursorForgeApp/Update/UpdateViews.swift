@@ -56,7 +56,7 @@ struct UpdateBanner: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Saku.panelHigh))
+        .glass(cornerRadius: 14, tint: Saku.teal, shadow: false)
     }
 }
 

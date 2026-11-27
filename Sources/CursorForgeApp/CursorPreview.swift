@@ -104,9 +104,9 @@ struct CursorTile: View {
         VStack(spacing: 10) {
             // Inventory-slot look: cream slot, thick white rim, hard shadow.
             ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Saku.cream)
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Saku.cream.opacity(hovering ? 0.95 : 0.82))
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(hovering ? Saku.teal : .white, lineWidth: hovering ? 5 : 4)
+                    .strokeBorder(hovering ? Saku.teal : .white.opacity(0.7), lineWidth: hovering ? 2.5 : 1.5)
                 AnimatedCursor(cursor: cursor, size: 66)
                 if cursor.frames > 1 {
                     Image(systemName: "play.fill")
@@ -120,11 +120,8 @@ struct CursorTile: View {
                 }
             }
             .frame(width: 112, height: 112)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.black.opacity(0.32))
-                    .offset(y: hovering ? 8 : 5)
-            )
+            .shadow(color: (hovering ? Saku.teal : .black).opacity(hovering ? 0.45 : 0.25),
+                    radius: hovering ? 16 : 10, y: hovering ? 8 : 5)
 
             VStack(spacing: 2) {
                 Text(cursor.label.uppercased())

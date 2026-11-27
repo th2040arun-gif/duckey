@@ -143,7 +143,7 @@ struct SettingsView: View {
             .padding(26)
         }
         .frame(width: 520, height: 640)
-        .background(Saku.night)
+        .background(GlassBackdrop())
         .preferredColorScheme(.dark)
         .tint(Saku.teal)
         .toggleStyle(.switch)
@@ -237,8 +237,7 @@ struct SettingRow<Control: View>: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Saku.panelHigh))
-                .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+                .glassCircle(tint: Saku.teal, shadow: false)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Saku.body(14, .heavy)).foregroundStyle(.white)
                 Text(detail).font(Saku.body(11, .medium)).foregroundStyle(Saku.muted).lineLimit(2)

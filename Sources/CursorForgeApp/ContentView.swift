@@ -10,7 +10,6 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 250, ideal: 280)
         } detail: {
             ZStack {
-                Saku.night.ignoresSafeArea()
                 if let item = model.selectedItem {
                     ThemeDetail(item: item)
                 } else {
@@ -18,6 +17,7 @@ struct ContentView: View {
                 }
             }
         }
+        .background(GlassBackdrop())
         .tint(Saku.teal)
         .preferredColorScheme(.dark)
         .toolbar {
@@ -81,7 +81,6 @@ struct Sidebar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(Saku.panel.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 UpdateBanner()
@@ -114,8 +113,8 @@ struct ThemeRow: View {
         let slot: CGFloat = compact ? 38 : 48
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Saku.cream)
-                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white, lineWidth: 3)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Saku.cream.opacity(0.85))
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
                 if let arrow = item.theme?.cursors.first(where: { $0.names.contains(KnownCursors.arrow) }) ?? item.theme?.cursors.first {
                     AnimatedCursor(cursor: arrow, size: slot * 0.66)
                 } else {
@@ -123,7 +122,7 @@ struct ThemeRow: View {
                 }
             }
             .frame(width: slot, height: slot)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.3)).offset(y: 3))
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(Saku.body(15, .heavy)).foregroundStyle(.white).lineLimit(1)
@@ -134,14 +133,9 @@ struct ThemeRow: View {
             if active { Chip(systemImage: "bolt.fill", text: "On", color: .pink) }
         }
         .padding(compact ? 7 : 10)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(selected ? Saku.panelHigh : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(selected ? Saku.teal : .clear, lineWidth: 3)
-        )
+        .background {
+            if selected { Color.clear.glass(cornerRadius: 20, tint: Saku.teal, shadow: false) }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -166,8 +160,7 @@ struct HelperCard: View {
                 .tint(Saku.teal)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Saku.night))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Saku.line))
+        .glass(cornerRadius: 22, shadow: false)
     }
 }
 
@@ -217,12 +210,12 @@ struct Hero: View {
             HStack(alignment: .center, spacing: 26) {
                 // Sticker-style preview bubble.
                 ZStack {
-                    Circle().fill(Saku.cream)
-                    Circle().strokeBorder(.white, lineWidth: 6)
+                    Circle().fill(Saku.cream.opacity(0.85))
+                    Circle().strokeBorder(.white.opacity(0.75), lineWidth: 2)
                     if let arrow { AnimatedCursor(cursor: arrow, size: 92) }
                 }
                 .frame(width: 140, height: 140)
-                .background(Circle().fill(.black.opacity(0.3)).offset(y: 6))
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
                 .tryOn(arrow)
                 .help("Hover to try it on")
 
