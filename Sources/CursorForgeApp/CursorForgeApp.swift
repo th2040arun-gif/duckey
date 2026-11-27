@@ -26,7 +26,9 @@ struct CursorForgeApp: App {
     @AppStorage(Pref.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {
-        WindowGroup("Duckey", id: "main") {
+        // A single-instance Window (not a WindowGroup): "Open" from the menu bar brings the
+        // existing window forward, or reopens it if closed, instead of stacking new copies.
+        Window("Duckey", id: "main") {
             PaletteScope { mainContent }
                 .environmentObject(model)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
