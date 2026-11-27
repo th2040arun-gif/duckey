@@ -27,6 +27,8 @@ struct MenuBarLabel: View {
 struct MenuBarPanel: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    /// The drop-down's own window, so Open and Settings can close it.
+    @State private var panelWindow: NSWindow?
     @AppStorage(Pref.menuShowsPreview) private var showPreview = true
     @AppStorage(Pref.menuShowsThemes) private var showThemes = true
     @AppStorage(Pref.menuShowsTurnOff) private var showTurnOff = true
@@ -43,6 +45,7 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 320)
+        .background(WindowReader { panelWindow = $0 })
         .background(GlassBackdrop(tint: 0.45))
         .preferredColorScheme(.dark)
         .onAppear { model.reload() }
@@ -123,11 +126,13 @@ struct MenuBarPanel: View {
     }
 
     private func openMain() {
+        panelWindow?.close()
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func openSettings() {
+        panelWindow?.close()
         NSApp.activate(ignoringOtherApps: true)
         // The standard action behind the app menu's "Settings…" item.
         if #available(macOS 14, *) {
@@ -136,4 +141,26 @@ struct MenuBarPanel: View {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
         }
     }
+}
+
+/// Reports the NSWindow a SwiftUI view lives in (once, when it's added to one).
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    final class Probe: NSView {
+        var onWindow: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = self.window
+            DispatchQueue.main.async { [onWindow] in onWindow?(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {}
 }
