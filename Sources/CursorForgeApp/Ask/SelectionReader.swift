@@ -89,9 +89,22 @@ enum SelectionReader {
         while board.changeCount == before && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         }
-        guard board.changeCount != before else { return nil }
+        guard board.changeCount != before else {
+            // A slow app (Electron, remote desktop) may still copy after we gave
+            // up; put the user's clipboard back if that happens soon after.
+            restoreAfterLateCopy(saved, before: before, until: Date().addingTimeInterval(2))
+            return nil
+        }
         let text = board.string(forType: .string)
+        restore(saved, ifUnchangedSince: board.changeCount)
+        return text
+    }
 
+    /// Puts the saved clipboard back, unless something else (a clipboard manager,
+    /// the user) has written to it since the copy at `count`.
+    private static func restore(_ saved: [[(NSPasteboard.PasteboardType, Data)]], ifUnchangedSince count: Int) {
+        let board = NSPasteboard.general
+        guard board.changeCount == count else { return }
         board.clearContents()
         let items = saved.map { pairs -> NSPasteboardItem in
             let item = NSPasteboardItem()
@@ -99,6 +112,17 @@ enum SelectionReader {
             return item
         }
         if !items.isEmpty { board.writeObjects(items) }
-        return text
+    }
+
+    private static func restoreAfterLateCopy(_ saved: [[(NSPasteboard.PasteboardType, Data)]], before: Int, until: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            let board = NSPasteboard.general
+            if board.changeCount == before + 1 {
+                restore(saved, ifUnchangedSince: board.changeCount)
+            } else if board.changeCount == before, Date() < until {
+                restoreAfterLateCopy(saved, before: before, until: until)
+            }
+            // Changed more than once: someone else wrote too; leave it alone.
+        }
     }
 }

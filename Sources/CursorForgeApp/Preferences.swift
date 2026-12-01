@@ -20,6 +20,7 @@ enum Pref {
     static let askModel = "askModel"
     static let didFirstLaunch = "didFirstLaunch"
     static let deletedBundledThemes = "deletedBundledThemes"
+    static let updateInstallError = "updateInstallError"
     static let autoUpdateCheck = "autoUpdateCheck"
     static let lastUpdateCheck = "lastUpdateCheck"
 }

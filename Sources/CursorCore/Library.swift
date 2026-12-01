@@ -129,7 +129,9 @@ public enum CursorController {
         let extra = Config.load().activeTheme
             .flatMap { try? LoadedTheme.load(from: URL(fileURLWithPath: $0)) }?.allNames ?? []
         try Config(activeTheme: nil).save()
-        notifyHelper()
+        // Reset before telling the helper, so it never looks at the cursor slots
+        // while they still hold the theme's art.
+        defer { notifyHelper() }
         return try CursorEngine.reset(alsoRemoving: extra)
     }
 

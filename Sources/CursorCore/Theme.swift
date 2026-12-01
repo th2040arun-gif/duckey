@@ -86,7 +86,9 @@ public struct LoadedTheme {
             guard !spec.images.isEmpty else { throw fail("needs at least one image") }
 
             let ps = spec.pointSize ?? [32, 32]
-            guard ps.count == 2, ps[0] > 0, ps[1] > 0 else { throw fail("pointSize must be [w, h]") }
+            guard ps.count == 2, ps.allSatisfy({ $0.isFinite && $0 >= 1 && $0 <= 1024 }) else {
+                throw fail("pointSize must be [w, h], each between 1 and 1024")
+            }
             let pointSize = CGSize(width: ps[0], height: ps[1])
 
             var images: [CGImage] = []
@@ -113,7 +115,9 @@ public struct LoadedTheme {
     private static func lenientCursor(_ spec: CursorSpec, in url: URL, fail: (String) -> CursorError) throws -> LoadedCursor {
         guard !spec.names.isEmpty, !spec.images.isEmpty, spec.hotspot.count == 2 else { throw fail("incomplete") }
         let ps = spec.pointSize ?? [32, 32]
-        guard ps.count == 2, ps[0] > 0, ps[1] > 0 else { throw fail("pointSize must be [w, h]") }
+        guard ps.count == 2, ps.allSatisfy({ $0.isFinite && $0 >= 1 && $0 <= 1024 }) else {
+            throw fail("pointSize must be [w, h], each between 1 and 1024")
+        }
         let images = try spec.images.map { try loadPNG(url.appendingPathComponent($0), fail: fail) }
         let frames = max(spec.frames, 1)
         return LoadedCursor(

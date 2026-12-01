@@ -49,6 +49,12 @@ final class ClaudeRunner {
     private var timeout: DispatchWorkItem?
     private var foundURLs = Set<String>()
     private var searches = 0
+    /// Bumped by every run and cancel, so callbacks from an older process
+    /// (still exiting after a Stop) can't touch the current run.
+    private var runID = 0
+    private var stdoutClosed = false
+    private var exitStatus: Int32?
+    private var stderrTail = Data()
 
     /// Where Claude Code is usually installed; GUI apps don't inherit the shell's PATH.
     static var executable: URL? {
@@ -59,6 +65,15 @@ final class ClaudeRunner {
         ]
         return candidates.lazy.map(URL.init(fileURLWithPath:))
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// GUI apps get a bare PATH; add the usual places for claude and node.
+    static var environment: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        env["HOME"] = home
+        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
+        return env
     }
 
     static func prompt(selection: String, question: String) -> String {
@@ -76,11 +91,15 @@ final class ClaudeRunner {
     func run(selection: String, question: String, model: AskModel, onEvent: @escaping (Event) -> Void) {
         guard let exe = Self.executable else { onEvent(.failed(.notInstalled)); return }
         cancel()
+        let id = runID
         finished = false
         latestText = ""
         buffer = Data()
         foundURLs = []
         searches = 0
+        stdoutClosed = false
+        exitStatus = nil
+        stderrTail = Data()
 
         // An empty working folder, so nothing local is in reach.
         let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("duckey-ask", isDirectory: true)
@@ -99,29 +118,47 @@ final class ClaudeRunner {
             "--system-prompt", Self.systemPrompt,
         ]
         if !model.modelID.isEmpty { p.arguments! += ["--model", model.modelID] }
-        var env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        env["HOME"] = home
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
-        p.environment = env
+        p.environment = Self.environment
         p.standardInput = FileHandle.nullDevice
 
-        let out = Pipe()
+        let out = Pipe(), err = Pipe()
         p.standardOutput = out
-        p.standardError = Pipe()
+        p.standardError = err
         out.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
-            DispatchQueue.main.async { self?.consume(chunk, onEvent: onEvent) }
+            if chunk.isEmpty { handle.readabilityHandler = nil } // EOF
+            DispatchQueue.main.async {
+                guard let self, self.runID == id else { return }
+                if chunk.isEmpty {
+                    self.stdoutClosed = true
+                    self.finishIfExited(onEvent)
+                } else {
+                    self.consume(chunk, onEvent: onEvent)
+                }
+            }
+        }
+        // Drain stderr so Claude can never block on a full pipe, and keep the
+        // end of it to explain a failure.
+        err.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; return }
+            DispatchQueue.main.async {
+                guard let self, self.runID == id else { return }
+                self.stderrTail.append(chunk)
+                if self.stderrTail.count > 4096 { self.stderrTail = self.stderrTail.suffix(4096) }
+            }
         }
         p.terminationHandler = { [weak self] proc in
+            let status = proc.terminationStatus
             DispatchQueue.main.async {
-                guard let self, !self.finished else { return }
-                self.finish(.failed(.message("Claude stopped unexpectedly (exit \(proc.terminationStatus)).")), onEvent)
+                guard let self, self.runID == id else { return }
+                self.exitStatus = status
+                self.finishIfExited(onEvent)
             }
         }
 
         let watchdog = DispatchWorkItem { [weak self] in
-            guard let self, !self.finished else { return }
+            guard let self, self.runID == id, !self.finished else { return }
             self.process?.terminate()
             self.finish(.failed(.timedOut), onEvent)
         }
@@ -137,10 +174,22 @@ final class ClaudeRunner {
     }
 
     func cancel() {
+        runID += 1
         timeout?.cancel()
         if let p = process, p.isRunning { p.terminate() }
         process = nil
         finished = true
+    }
+
+    /// Called when stdout hits EOF and when the process exits: only once both
+    /// have happened is every line read, so only then is a missing result an error.
+    private func finishIfExited(_ onEvent: (Event) -> Void) {
+        guard stdoutClosed, let status = exitStatus, !finished else { return }
+        let detail = String(decoding: stderrTail, as: UTF8.self)
+            .split(whereSeparator: \.isNewline).suffix(3).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        let message = "Claude stopped unexpectedly (exit \(status))" + (detail.isEmpty ? "." : ": \(detail)")
+        finish(.failed(.message(message)), onEvent)
     }
 
     private func finish(_ event: Event, _ onEvent: (Event) -> Void) {
@@ -246,10 +295,9 @@ final class ClaudeRunner {
             p.arguments = ["auth", "status"]
             let pipe = Pipe()
             p.standardOutput = pipe
-            p.standardError = Pipe()
-            var env = ProcessInfo.processInfo.environment
-            env["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
-            p.environment = env
+            p.standardError = FileHandle.nullDevice
+            p.standardInput = FileHandle.nullDevice
+            p.environment = Self.environment
             guard (try? p.run()) != nil else { DispatchQueue.main.async { done(nil) }; return }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()

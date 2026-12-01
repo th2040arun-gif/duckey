@@ -37,6 +37,8 @@ final class AskSession: ObservableObject {
     var truncated: Bool { selection.count > ClaudeRunner.maxSelection }
 
     func ask(_ preset: String? = nil) {
+        // One run at a time: Enter in the question box isn't disabled while working.
+        if case .working = phase { return }
         if let preset { question = preset }
         guard !selection.isEmpty else { return }
         answer = ""

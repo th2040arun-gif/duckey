@@ -322,6 +322,9 @@ public enum WindowsImport {
         return (image, hotspot)
     }
 
+    /// Windows cursors are at most 256 px; anything far beyond that is a broken file.
+    static let maxDIBSide = 1024
+
     /// Windows cursor bitmap: BITMAPINFOHEADER, pixels (bottom-up), then a 1-bit AND mask.
     static func decodeDIB(_ b: ArraySlice<UInt8>, width: Int, height: Int) throws -> CGImage {
         guard b.count >= 40 else { throw CursorError.invalidTheme("cursor bitmap is too short") }
@@ -329,6 +332,14 @@ public enum WindowsImport {
         let w = max(i32(b, 4), 1)
         let h = max(abs(i32(b, 8)) / 2, 1) // height covers the image and its mask
         let bpp = u16(b, 14)
+        // Values come straight from the file: bound them before any arithmetic,
+        // so a crafted header can't overflow (Swift traps on overflow).
+        guard [1, 4, 8, 24, 32].contains(bpp) else {
+            throw CursorError.invalidTheme("unsupported cursor colour depth (\(bpp)-bit)")
+        }
+        guard w <= maxDIBSide, h <= maxDIBSide, (40...b.count).contains(headerSize) else {
+            throw CursorError.invalidTheme("cursor bitmap header is invalid")
+        }
         let paletteCount = bpp <= 8 ? (u32(b, 32) == 0 ? 1 << bpp : u32(b, 32)) : 0
         let paletteStart = headerSize
         let pixelStart = paletteStart + paletteCount * 4

@@ -59,6 +59,7 @@ final class Updater: ObservableObject, @unchecked Sendable { // state is only ch
     /// Checks at launch and then every 24 hours, if automatic checks are on.
     func startAutomaticChecks() {
         timer?.invalidate()
+        reportFailedInstall()
         guard UserDefaults.standard.object(forKey: Pref.autoUpdateCheck) as? Bool ?? true else { return }
         var due = lastChecked.map { Date().timeIntervalSince($0) > 6 * 3600 } ?? true
         #if DEBUG
@@ -279,23 +280,57 @@ final class Updater: ObservableObject, @unchecked Sendable { // state is only ch
     }
 
     /// Hands over to a tiny script that waits for Duckey to quit, swaps the app
-    /// in place and opens the new version.
+    /// in place and opens the new version. The old app is backed up first; if the
+    /// copy or the new app's signature check fails, the backup is put back and the
+    /// old version reopens, and the failure is shown at that next launch.
     private func replaceAndRelaunch(with staged: URL) throws {
-        state = .installing
         let target = Bundle.main.bundleURL
+        // Check before quitting that this copy can be replaced at all (read-only
+        // volume, translocated, or blocked by macOS's App Management protection).
+        let probe = target.appendingPathComponent("Contents/.duckey-update-probe")
+        do {
+            try Data().write(to: probe)
+            try FileManager.default.removeItem(at: probe)
+        } catch {
+            throw UpdateError.message("Duckey can't replace itself where it is (\(target.deletingLastPathComponent().path)). Install the new version from GitHub by hand.")
+        }
+        state = .installing
+        let work = staged.deletingLastPathComponent()
+        // Paths are passed as arguments ($1...), never pasted into the script.
         let script = """
-        while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done
-        /usr/bin/rsync -a --delete "\(staged.path)/" "\(target.path)/" && /usr/bin/open "\(target.path)"
-        rm -rf "\(staged.deletingLastPathComponent().path)"
+        pid="$1"; staged="$2"; target="$3"; work="$4"; domain="$5"; key="$6"
+        while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+        backup="$work/Duckey-previous.app"
+        if ! /usr/bin/ditto "$target" "$backup"; then
+            /usr/bin/defaults write "$domain" "$key" -string "Couldn't back up the current Duckey, so the update wasn't installed."
+            /usr/bin/open "$target"; exit 1
+        fi
+        if /usr/bin/rsync -a --checksum --delete "$staged/" "$target/" && /usr/bin/codesign --verify --deep --strict "$target"; then
+            /usr/bin/open "$target"
+            rm -rf "$work"
+        else
+            /usr/bin/rsync -a --checksum --delete "$backup/" "$target/"
+            /usr/bin/defaults write "$domain" "$key" -string "The update couldn't be copied into place, so the previous version was restored."
+            /usr/bin/open "$target"
+        fi
         """
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", script]
+        p.arguments = ["-c", script, "duckey-update", String(getpid()), staged.path, target.path, work.path,
+                       Bundle.main.bundleIdentifier ?? "local.cursorforge.app", Pref.updateInstallError]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
         // Give the script a moment to start, then quit so it can replace us.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+    }
+
+    /// Shows a failure the swap script recorded while Duckey was closed.
+    func reportFailedInstall() {
+        let defaults = UserDefaults.standard
+        guard let message = defaults.string(forKey: Pref.updateInstallError) else { return }
+        defaults.removeObject(forKey: Pref.updateInstallError)
+        state = .installFailed(message)
     }
 
     @discardableResult
