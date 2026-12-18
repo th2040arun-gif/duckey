@@ -3,32 +3,23 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    /// The window always opens on the home page.
+    @State private var section = MainSection.initial
+    @State private var wallSelection = WallSelection.library
+
+    private var showsWallpapers: Bool { section == .wallpapers }
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar()
-                .navigationSplitViewColumnWidth(min: 250, ideal: 280)
-        } detail: {
-            ZStack {
-                if let item = model.selectedItem {
-                    ThemeDetail(item: item)
-                } else {
-                    EmptyLibrary()
-                }
+        Group {
+            if section == .home {
+                HomeView { s in withAnimation(.easeInOut(duration: 0.2)) { section = s } }
+                    .background(GlassBackdrop())
+            } else {
+                splitView
             }
         }
-        .background(GlassBackdrop())
         .tint(Saku.teal)
         .preferredColorScheme(.dark)
-        .toolbar {
-            ToolbarItemGroup {
-                Button { model.addTheme() } label: { Label("Add Theme", systemImage: "plus") }
-                    .help("Add a theme folder to your library")
-                Button { model.reset() } label: { Label("Use macOS Cursors", systemImage: "arrow.uturn.backward") }
-                    .help("Go back to the standard macOS cursors")
-                    .disabled(model.activeURL == nil)
-            }
-        }
         .alert(item: $model.alert) { a in
             Alert(title: Text(a.title), message: Text(a.message))
         }
@@ -45,6 +36,42 @@ struct ContentView: View {
                  : "The theme moves to the Trash, so you can restore it from there.")
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .onReceive(NotificationCenter.default.publisher(for: .duckeyGoHome)) { _ in
+            withAnimation(.easeInOut(duration: 0.2)) { section = .home }
+        }
+    }
+
+    private var splitView: some View {
+        NavigationSplitView {
+            Sidebar(section: $section, wallSelection: $wallSelection)
+                .navigationSplitViewColumnWidth(min: 250, ideal: 280)
+        } detail: {
+            ZStack {
+                if showsWallpapers {
+                    WallpaperDetailPane(selection: $wallSelection)
+                } else if let item = model.selectedItem {
+                    ThemeDetail(item: item)
+                } else {
+                    EmptyLibrary()
+                }
+            }
+        }
+        .background(GlassBackdrop())
+        .toolbar {
+            ToolbarItemGroup {
+                if showsWallpapers {
+                    Button { WallpaperLibrary.shared.chooseAndImport() } label: { Label("Import Wallpaper", systemImage: "plus") }
+                        .help("Import videos or GIFs")
+                    WallpaperToolbarToggle()
+                } else {
+                    Button { model.addTheme() } label: { Label("Add Theme", systemImage: "plus") }
+                        .help("Add a theme folder to your library")
+                    Button { model.reset() } label: { Label("Use macOS Cursors", systemImage: "arrow.uturn.backward") }
+                        .help("Go back to the standard macOS cursors")
+                        .disabled(model.activeURL == nil)
+                }
+            }
+        }
     }
 }
 
@@ -52,15 +79,39 @@ struct ContentView: View {
 
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
+    @Binding var section: MainSection
+    @Binding var wallSelection: WallSelection
 
     var body: some View {
         // A custom list (not `List`) so the system selection highlight doesn't
         // fight the outlined "slot" selection style.
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Logo()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 6).padding(.top, 4).padding(.bottom, 16)
+                HStack {
+                    Logo()
+                    Spacer()
+                    HomeButton { withAnimation(.easeInOut(duration: 0.2)) { section = .home } }
+                }
+                .padding(.leading, 6).padding(.top, 4).padding(.bottom, 16)
+                if section == .wallpapers {
+                    WallpaperSidebar(selection: $wallSelection)
+                } else {
+                    themeList
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                UpdateBanner()
+                if section == .wallpapers { WallpaperPowerCard() } else { HelperCard() }
+            }
+            .padding(12)
+        }
+    }
+
+    @ViewBuilder private var themeList: some View {
                 Text("MY THEMES · \(model.themes.count)")
                     .font(Saku.body(11, .heavy))
                     .foregroundStyle(Saku.muted)
@@ -77,17 +128,20 @@ struct Sidebar: View {
                         Button("Delete Theme…", role: .destructive) { model.pendingDelete = item }
                     }
                 }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+    }
+}
+
+/// Toolbar start/stop for live wallpapers.
+struct WallpaperToolbarToggle: View {
+    @ObservedObject var library = WallpaperLibrary.shared
+
+    var body: some View {
+        Button { library.toggleRunning() } label: {
+            Label(library.running ? "Stop All Wallpapers" : "Start Active Wallpaper",
+                  systemImage: library.running ? "stop.fill" : "play.fill")
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                UpdateBanner()
-                HelperCard()
-            }
-            .padding(12)
-        }
+        .help(library.running ? "Stop All Wallpapers" : "Start Active Wallpaper")
+        .disabled(!library.hasAnythingToPlay)
     }
 }
 

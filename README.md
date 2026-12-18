@@ -1,8 +1,9 @@
 # Duckey
 
 Custom cursor themes for macOS: apply a theme system-wide, keep it applied, and
-reset back to the standard cursors. It also has **Ask Claude**: select text in
-any app, press ⌥ Space, and get an answer with web sources.
+reset back to the standard cursors. It also plays **live wallpapers** (videos
+and GIFs on your desktop) and has **Ask Claude**: select text in any app, press
+⌥ Space, and get an answer with web sources.
 
 Duckey comes as a Mac app (`Duckey.app`) with a command-line tool and a small
 background helper inside. (Its internal name is still CursorForge, so you'll see
@@ -78,6 +79,29 @@ ignore case, so `cursorforge` would overwrite `CursorForge`.
   updated, it replaces the helper with its new version on next launch.
 - Right-click a theme for **Show in Finder** or **Move to Trash**.
 
+### Live wallpapers
+
+The window opens on a home page with two cards, **Cursors** and **Wallpapers**:
+click one to go in, and **‹ Home** (or ⇧⌘H) to come back. In **Wallpapers**,
+videos play on your desktop, under your icons, muted.
+
+- **Import** (or ⇧⌘I, or drop files on the window) adds MP4, MOV, M4V or GIF
+  files. GIFs are converted to video. Files are copied into
+  `~/Library/Application Support/CursorForge/Wallpapers`.
+- On a wallpaper's page: **Set as Wallpaper**, **Fit** (Fill Screen, Fit Video
+  with a background colour, Stretch), and **Rotate Left / Right**.
+- **Playlists** play videos in order (or shuffled), moving on when each video
+  ends or every 1–60 minutes. Reorder them with the arrows.
+- **Displays** can give each display its own wallpaper or playlist.
+- The **Live Wallpaper** switch, the toolbar, the Dock menu and the menu bar card
+  start and stop everything; wallpapers resume when Duckey opens (turn on
+  **Open at login** in Settings to have them after a restart).
+- Settings → Live Wallpapers: pause while a full-screen or maximized app hides
+  the desktop (on by default), pause on battery or in Low Power Mode, and
+  **Match still desktop picture**, which sets a frame of the video as your normal
+  desktop picture (seen in Mission Control) and puts your own back when stopped.
+  Playback always pauses while the display sleeps or the screen is locked.
+
 Debug builds can save a picture of their own window, with no Screen Recording
 permission needed:
 
@@ -85,6 +109,10 @@ permission needed:
 swift build --product CursorForgeApp
 open -n --env CURSORFORGE_SNAPSHOT=/tmp/shot.png path/to/Duckey.app   # bundle containing the debug binary
 ```
+
+`CURSORFORGE_SNAPSHOT_WINDOW=desktop` captures the live wallpaper window instead,
+`CURSORFORGE_PREVIEW=wallpaper|playlist|displays` shows those pages, and
+`CURSORFORGE_SECTION=cursors|wallpapers` opens past the home page.
 
 ## Command line
 

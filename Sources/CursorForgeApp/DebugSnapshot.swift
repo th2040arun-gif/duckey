@@ -11,7 +11,11 @@ enum DebugSnapshot {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             print("snapshot: windows=\(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" })")
             fflush(stdout)
-            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 300 }) else { return }
+            // CURSORFORGE_SNAPSHOT_WINDOW=desktop captures the live wallpaper window instead.
+            let wantDesktop = ProcessInfo.processInfo.environment["CURSORFORGE_SNAPSHOT_WINDOW"] == "desktop"
+            guard let window = NSApp.windows.first(where: {
+                $0.isVisible && $0.frame.width > 300 && ($0 is DesktopWindow) == wantDesktop
+            }) else { return }
             if ProcessInfo.processInfo.environment["CURSORFORGE_DUMP"] != nil, let root = window.contentView {
                 func walk(_ v: NSView, _ depth: Int) {
                     if let s = v as? NSScrollView {

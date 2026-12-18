@@ -66,6 +66,9 @@ struct SettingsView: View {
                     }
                 }
 
+                SectionTitle(text: "Live Wallpapers")
+                Panel(padding: 18) { WallpaperSettings() }
+
                 SectionTitle(text: "Updates")
                 Panel(padding: 18) { UpdateSettings() }
 

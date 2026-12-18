@@ -33,12 +33,14 @@ struct MenuBarPanel: View {
     @AppStorage(Pref.menuShowsThemes) private var showThemes = true
     @AppStorage(Pref.menuShowsTurnOff) private var showTurnOff = true
     @AppStorage(Pref.menuShowsHelper) private var showHelper = true
+    @AppStorage(Pref.menuShowsWallpaper) private var showWallpaper = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             UpdateBanner()
             if showPreview { activeCard }
+            if showWallpaper { WallpaperMenuCard() }
             if showThemes { themeList }
             if showHelper { HelperCard() }
             footer

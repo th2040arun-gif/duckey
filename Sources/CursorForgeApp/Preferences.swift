@@ -23,6 +23,10 @@ enum Pref {
     static let updateInstallError = "updateInstallError"
     static let autoUpdateCheck = "autoUpdateCheck"
     static let lastUpdateCheck = "lastUpdateCheck"
+    static let menuShowsWallpaper = "menuShowsWallpaper"
+    static let wallpaperPauseOnBattery = "wallpaperPauseOnBattery"
+    static let wallpaperPauseWhenCovered = "wallpaperPauseWhenCovered"
+    static let wallpaperMatchStill = "wallpaperMatchStill"
 }
 
 /// Rebuilds a view tree when the colour palette changes, or when the macOS

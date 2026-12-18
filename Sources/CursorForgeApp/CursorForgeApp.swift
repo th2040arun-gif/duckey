@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AskController.shared.configure()
         // Look for new releases on GitHub (at launch, then daily).
         Updater.shared.startAutomaticChecks()
+        // Resume live wallpapers that were playing when Duckey last quit.
+        WallpaperLibrary.shared.start()
     }
 
     /// Clicking the Dock icon (or reopening from Finder) with no window open shows the main window again.
@@ -31,10 +33,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.isEnabled = false
             menu.addItem(item)
         }
+        let wallpapers = WallpaperLibrary.shared
+        if wallpapers.hasAnythingToPlay {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: wallpapers.running ? "Stop All Wallpapers" : "Start Active Wallpaper",
+                                  action: #selector(toggleWallpapers), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: wallpapers.running ? "stop.fill" : "play.fill", accessibilityDescription: nil)
+            menu.addItem(item)
+        }
         return menu
     }
 
     @objc private func turnOff() { AppModel.shared.reset() }
+    @objc private func toggleWallpapers() { WallpaperLibrary.shared.toggleRunning() }
 
     /// Keep running in the menu bar after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -67,6 +79,7 @@ struct CursorForgeApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("Add Theme…") { model.addTheme() }.keyboardShortcut("o")
+                Button("Import Wallpaper…") { WallpaperLibrary.shared.chooseAndImport() }.keyboardShortcut("i", modifiers: [.command, .shift])
             }
             CommandGroup(after: .pasteboard) {
                 Divider()
@@ -75,6 +88,8 @@ struct CursorForgeApp: App {
                     .disabled(model.selectedItem == nil)
             }
             CommandGroup(after: .newItem) {
+                Button("Home") { NotificationCenter.default.post(name: .duckeyGoHome, object: nil) }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Show Themes Folder") { model.revealThemesFolder() }
                 Button("Use macOS Cursors") { model.reset() }.keyboardShortcut("r", modifiers: [.command, .shift])
             }
@@ -102,6 +117,16 @@ struct CursorForgeApp: App {
         case "menu": MenuBarPanel(model: model).fixedSize()
         case "settings": SettingsView()
         case "ask": AskView(session: AskSession.preview, onClose: {}, onResize: { _ in }).padding(30)
+        case "wallpaper":
+            let lib = WallpaperLibrary.shared
+            WallpaperDetailPane(selection: .constant(lib.wallpapers.first.map { .wallpaper($0.id) } ?? .library))
+                .background(GlassBackdrop()).preferredColorScheme(.dark)
+        case "playlist":
+            let lib = WallpaperLibrary.shared
+            WallpaperDetailPane(selection: .constant(lib.playlists.first.map { .playlist($0.id) } ?? .library))
+                .background(GlassBackdrop()).preferredColorScheme(.dark)
+        case "displays":
+            WallpaperDetailPane(selection: .constant(.displays)).background(GlassBackdrop()).preferredColorScheme(.dark)
         default: ContentView()
         }
         #else
