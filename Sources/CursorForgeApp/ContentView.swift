@@ -6,17 +6,31 @@ struct ContentView: View {
     /// The window always opens on the home page.
     @State private var section = MainSection.initial
     @State private var wallSelection = WallSelection.library
+    /// Off while one page's cards leave and before the next page's cards arrive.
+    @State private var cardsVisible = false
+    /// True while a page change is running, so extra clicks don't overlap it.
+    @State private var switching = false
 
     private var showsWallpapers: Bool { section == .wallpapers }
 
     var body: some View {
-        Group {
+        ZStack {
             if section == .home {
-                HomeView { s in withAnimation(.easeInOut(duration: 0.2)) { section = s } }
-                    .background(GlassBackdrop())
+                HomeView { go(to: $0) }
+                    .transition(.opacity)
             } else {
                 splitView
+                    .transition(.opacity)
             }
+        }
+        .environment(\.cardsVisible, cardsVisible)
+        .background(GlassBackdrop())
+        .onAppear {
+            // The first page's cards arrive too.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { cardsVisible = true }
+            #if DEBUG
+            debugDemo()
+            #endif
         }
         .tint(Saku.teal)
         .preferredColorScheme(.dark)
@@ -36,14 +50,39 @@ struct ContentView: View {
                  : "The theme moves to the Trash, so you can restore it from there.")
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
-        .onReceive(NotificationCenter.default.publisher(for: .duckeyGoHome)) { _ in
-            withAnimation(.easeInOut(duration: 0.2)) { section = .home }
+        .onReceive(NotificationCenter.default.publisher(for: .duckeyGoHome)) { _ in go(to: .home) }
+    }
+
+    /// Changes page in two steps: the current cards slide away and fade, then the
+    /// page swaps and its cards slide in, bounce into place and fade in.
+    /// Going back home is the same thing in reverse.
+    private func go(to target: MainSection) {
+        guard target != section, !switching else { return }
+        switching = true
+        cardsVisible = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + CardMotion.leaveDuration) {
+            withAnimation(.easeInOut(duration: 0.15)) { section = target }
+            // Let the new page appear (with its cards hidden) before they come in.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                cardsVisible = true
+                switching = false
+            }
         }
     }
 
+    #if DEBUG
+    /// CURSORFORGE_DEMO=cursors|wallpapers opens that card 2 s after launch and goes
+    /// home 2 s later, so the animation can be captured with CURSORFORGE_SNAPSHOT.
+    private func debugDemo() {
+        guard let name = ProcessInfo.processInfo.environment["CURSORFORGE_DEMO"], let target = MainSection(rawValue: name) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { go(to: target) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { go(to: .home) }
+    }
+    #endif
+
     private var splitView: some View {
         NavigationSplitView {
-            Sidebar(section: $section, wallSelection: $wallSelection)
+            Sidebar(section: section, wallSelection: $wallSelection) { go(to: .home) }
                 .navigationSplitViewColumnWidth(min: 250, ideal: 280)
         } detail: {
             ZStack {
@@ -56,7 +95,6 @@ struct ContentView: View {
                 }
             }
         }
-        .background(GlassBackdrop())
         .toolbar {
             ToolbarItemGroup {
                 if showsWallpapers {
@@ -79,8 +117,9 @@ struct ContentView: View {
 
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
-    @Binding var section: MainSection
+    let section: MainSection
     @Binding var wallSelection: WallSelection
+    let goHome: () -> Void
 
     var body: some View {
         // A custom list (not `List`) so the system selection highlight doesn't
@@ -90,9 +129,10 @@ struct Sidebar: View {
                 HStack {
                     Logo()
                     Spacer()
-                    HomeButton { withAnimation(.easeInOut(duration: 0.2)) { section = .home } }
+                    HomeButton(action: goHome)
                 }
                 .padding(.leading, 6).padding(.top, 4).padding(.bottom, 16)
+                .cardEntrance(0, from: .leading, distance: 40)
                 if section == .wallpapers {
                     WallpaperSidebar(selection: $wallSelection)
                 } else {
@@ -108,6 +148,7 @@ struct Sidebar: View {
                 if section == .wallpapers { WallpaperPowerCard() } else { HelperCard() }
             }
             .padding(12)
+            .cardEntrance(3, from: .bottom, distance: 50)
         }
     }
 
@@ -116,7 +157,8 @@ struct Sidebar: View {
                     .font(Saku.body(11, .heavy))
                     .foregroundStyle(Saku.muted)
                     .padding(.leading, 6)
-                ForEach(model.themes) { item in
+                    .cardEntrance(1, from: .leading, distance: 50)
+                ForEach(Array(model.themes.enumerated()), id: \.element.id) { index, item in
                     Button { model.selection = item.id } label: {
                         ThemeRow(item: item, active: model.isActive(item), selected: model.selection == item.id)
                     }
@@ -127,6 +169,7 @@ struct Sidebar: View {
                         Divider()
                         Button("Delete Theme…", role: .destructive) { model.pendingDelete = item }
                     }
+                    .cardEntrance(2 + index, from: .leading, distance: 60)
                 }
     }
 }
@@ -228,12 +271,14 @@ struct ThemeDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 Hero(item: item)
+                    .cardEntrance(1)
                 if let theme = item.theme {
                     HStack(alignment: .firstTextBaseline, spacing: 16) {
                         SectionTitle(text: "Cursors")
                         Text("Hover a card to try it on")
                             .font(Saku.body(14, .semibold)).foregroundStyle(Saku.muted)
                     }
+                    .cardEntrance(2)
                     Panel(padding: 22) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 16)], alignment: .leading, spacing: 20) {
                             ForEach(Array(theme.displayCursors.enumerated()), id: \.offset) { _, cursor in
@@ -241,6 +286,7 @@ struct ThemeDetail: View {
                             }
                         }
                     }
+                    .cardEntrance(3)
                 } else if let error = item.error {
                     Panel { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Saku.sand) }
                 }
@@ -340,6 +386,7 @@ struct EmptyLibrary: View {
             Button { model.addTheme() } label: { Label("Add Theme", systemImage: "plus") }
                 .buttonStyle(AppButtonStyle(color: .teal, size: 14))
         }
+        .cardEntrance(1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

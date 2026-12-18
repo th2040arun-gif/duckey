@@ -35,10 +35,13 @@ struct WallpaperSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("LIVE WALLPAPERS").font(Saku.body(11, .heavy)).foregroundStyle(Saku.muted).padding(.leading, 6)
+                .cardEntrance(1, from: .leading, distance: 50)
             row(.library, icon: "photo.stack.fill", title: "Library",
                 detail: library.importing > 0 ? "Importing \(library.importing)…" : "\(library.wallpapers.count) videos")
+                .cardEntrance(2, from: .leading, distance: 60)
             row(.displays, icon: "display.2", title: "Displays",
                 detail: library.state.perDisplay ? "Different on each display" : "Same on every display")
+                .cardEntrance(3, from: .leading, distance: 60)
 
             HStack {
                 Text("PLAYLISTS · \(library.playlists.count)").font(Saku.body(11, .heavy)).foregroundStyle(Saku.muted)
@@ -48,11 +51,13 @@ struct WallpaperSidebar: View {
                     .help("New Playlist")
             }
             .padding(.horizontal, 6).padding(.top, 10)
+            .cardEntrance(4, from: .leading, distance: 50)
             if library.playlists.isEmpty {
                 Text("Create ordered playlists for your wallpapers.")
                     .font(Saku.body(11)).foregroundStyle(Saku.muted).padding(.horizontal, 6)
+                    .cardEntrance(5, from: .leading, distance: 50)
             }
-            ForEach(library.playlists) { p in
+            ForEach(Array(library.playlists.enumerated()), id: \.element.id) { index, p in
                 row(.playlist(p.id), icon: "list.bullet.rectangle.fill", title: p.name,
                     detail: "\(p.items.count) videos · \(advanceTitle(p.advanceSeconds))")
                     .contextMenu {
@@ -63,6 +68,7 @@ struct WallpaperSidebar: View {
                             library.removePlaylist(p.id)
                         }
                     }
+                    .cardEntrance(5 + index, from: .leading, distance: 60)
             }
         }
     }
@@ -176,16 +182,18 @@ struct LibraryView: View {
                         .buttonStyle(AppButtonStyle(color: .teal, size: 13))
                         .help("Import videos or GIFs")
                 }
+                .cardEntrance(1)
                 if library.wallpapers.isEmpty {
-                    emptyState
+                    emptyState.cardEntrance(2)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 18)], alignment: .leading, spacing: 18) {
-                        ForEach(library.wallpapers) { w in
+                        ForEach(Array(library.wallpapers.enumerated()), id: \.element.id) { index, w in
                             Button { selection = .wallpaper(w.id) } label: {
                                 WallpaperCard(wallpaper: w, live: engine.nowShowing.contains(w.id) && library.running)
                             }
                             .buttonStyle(.plain)
                             .contextMenu { menu(for: w) }
+                            .cardEntrance(2 + index)
                         }
                     }
                 }
@@ -393,6 +401,7 @@ struct WallpaperDetail: View {
             VStack(alignment: .leading, spacing: 24) {
                 Button { selection = .library } label: { Label("Library", systemImage: "chevron.left") }
                     .buttonStyle(AppButtonStyle(color: .grey, size: 12))
+                    .cardEntrance(1, from: .leading, distance: 40)
 
                 Panel(padding: 22) {
                     HStack(alignment: .top, spacing: 24) {
@@ -430,8 +439,9 @@ struct WallpaperDetail: View {
                         .frame(minWidth: 220, alignment: .leading)
                     }
                 }
+                .cardEntrance(2)
 
-                SectionTitle(text: "Playback")
+                SectionTitle(text: "Playback").cardEntrance(3)
                 Panel(padding: 18) {
                     VStack(alignment: .leading, spacing: 14) {
                         SettingRow(icon: wallpaper.fit.symbol, title: "Fit", detail: fitDetail) {
@@ -458,6 +468,7 @@ struct WallpaperDetail: View {
                         }
                     }
                 }
+                .cardEntrance(4)
             }
             .padding(28)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -546,8 +557,9 @@ struct PlaylistDetail: View {
                         }
                     }
                 }
+                .cardEntrance(1)
 
-                SectionTitle(text: "Playback")
+                SectionTitle(text: "Playback").cardEntrance(2)
                 Panel(padding: 18) {
                     VStack(alignment: .leading, spacing: 14) {
                         SettingRow(icon: "forward.end.fill", title: "Next video", detail: "When to move on to the next wallpaper.") {
@@ -561,6 +573,7 @@ struct PlaylistDetail: View {
                         }
                     }
                 }
+                .cardEntrance(3)
 
                 HStack {
                     SectionTitle(text: "Videos")
@@ -574,6 +587,7 @@ struct PlaylistDetail: View {
                     } label: { Label("Add Videos", systemImage: "plus") }
                         .menuStyle(.borderlessButton).fixedSize()
                 }
+                .cardEntrance(4)
                 Panel(padding: 14) {
                     if playlist.items.isEmpty {
                         Text("Add videos to this playlist").font(Saku.body(14)).foregroundStyle(Saku.muted)
@@ -586,6 +600,7 @@ struct PlaylistDetail: View {
                         }
                     }
                 }
+                .cardEntrance(5)
             }
             .padding(28)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -675,7 +690,7 @@ struct DisplaysView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                SectionTitle(text: "Displays")
+                SectionTitle(text: "Displays").cardEntrance(1)
                 Panel(padding: 18) {
                     VStack(alignment: .leading, spacing: 14) {
                         SettingRow(icon: "display.2", title: "Independent wallpapers on multiple displays",
@@ -690,6 +705,7 @@ struct DisplaysView: View {
                         }
                     }
                 }
+                .cardEntrance(2)
                 if library.state.perDisplay {
                     ForEach(displays) { d in
                         Panel(padding: 18) {
@@ -701,6 +717,7 @@ struct DisplaysView: View {
                             }
                         }
                     }
+                    .cardEntrance(3)
                 }
                 HStack(spacing: 10) {
                     Button { library.setRunning(true) } label: { Label("Start Active Wallpaper", systemImage: "play.fill") }
@@ -710,6 +727,7 @@ struct DisplaysView: View {
                         .buttonStyle(AppButtonStyle(color: .sand, size: 13))
                         .disabled(!library.running)
                 }
+                .cardEntrance(4)
             }
             .padding(28)
             .frame(maxWidth: .infinity, alignment: .leading)

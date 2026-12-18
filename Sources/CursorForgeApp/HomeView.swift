@@ -15,6 +15,7 @@ struct HomeView: View {
                 Text("What would you like to customize?")
                     .font(Saku.body(15, .semibold)).foregroundStyle(Saku.muted)
             }
+            .cardEntrance(0, from: .top, distance: 40)
             HStack(spacing: 26) {
                 HomeCard(title: "Cursors",
                          detail: "\(model.themes.count) theme\(model.themes.count == 1 ? "" : "s")",
@@ -22,6 +23,7 @@ struct HomeView: View {
                          live: model.activeItem != nil) {
                     cursorPreview
                 } action: { open(.cursors) }
+                .cardEntrance(1, from: .leading, distance: 120)
 
                 HomeCard(title: "Wallpapers",
                          detail: "\(wallpapers.wallpapers.count) videos · \(wallpapers.playlists.count) playlist\(wallpapers.playlists.count == 1 ? "" : "s")",
@@ -29,6 +31,7 @@ struct HomeView: View {
                          live: wallpapers.running) {
                     wallpaperPreview
                 } action: { open(.wallpapers) }
+                .cardEntrance(2, from: .trailing, distance: 120)
             }
         }
         .padding(40)

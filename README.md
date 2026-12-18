@@ -112,7 +112,9 @@ open -n --env CURSORFORGE_SNAPSHOT=/tmp/shot.png path/to/Duckey.app   # bundle c
 
 `CURSORFORGE_SNAPSHOT_WINDOW=desktop` captures the live wallpaper window instead,
 `CURSORFORGE_PREVIEW=wallpaper|playlist|displays` shows those pages, and
-`CURSORFORGE_SECTION=cursors|wallpapers` opens past the home page.
+`CURSORFORGE_SECTION=cursors|wallpapers` opens past the home page, and
+`CURSORFORGE_DEMO=cursors|wallpapers` opens that card after 2 s and goes home 2 s
+later, to capture the page animation.
 
 ## Command line
 
