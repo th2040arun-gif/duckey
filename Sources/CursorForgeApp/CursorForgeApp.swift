@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.startAutomaticChecks()
         // Resume live wallpapers that were playing when Duckey last quit.
         WallpaperLibrary.shared.start()
+        LockScreen.shared.start()
     }
 
     /// Clicking the Dock icon (or reopening from Finder) with no window open shows the main window again.
@@ -121,6 +122,11 @@ struct CursorForgeApp: App {
             let lib = WallpaperLibrary.shared
             WallpaperDetailPane(selection: .constant(lib.wallpapers.first.map { .wallpaper($0.id) } ?? .library))
                 .background(GlassBackdrop()).preferredColorScheme(.dark)
+        case "lockscreen":
+            if let first = WallpaperLibrary.shared.wallpapers.first {
+                Panel(padding: 18) { LockScreenRow(wallpaper: first) }.padding(28)
+                    .background(GlassBackdrop()).preferredColorScheme(.dark)
+            }
         case "playlist":
             let lib = WallpaperLibrary.shared
             WallpaperDetailPane(selection: .constant(lib.playlists.first.map { .playlist($0.id) } ?? .library))

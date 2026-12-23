@@ -129,6 +129,8 @@ final class WallpaperLibrary: ObservableObject {
     /// Moves the wallpaper's folder to the Trash and removes it from playlists and displays.
     func remove(_ id: UUID) {
         guard let w = wallpaper(id) else { return }
+        if LockScreen.shared.converting == id { LockScreen.shared.cancel() }
+        if LockScreen.shared.current == id { LockScreen.shared.turnOff() }
         try? FileManager.default.trashItem(at: w.folder, resultingItemURL: nil)
         change { s in
             s.wallpapers.removeAll { $0.id == id }

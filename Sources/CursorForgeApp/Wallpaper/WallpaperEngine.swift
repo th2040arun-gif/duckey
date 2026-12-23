@@ -3,8 +3,11 @@ import AppKit
 import IOKit.ps
 import QuartzCore
 
-/// Plays live wallpapers: one borderless window per display at desktop level
-/// (under the desktop icons, ignoring the mouse), showing a looping muted video.
+/// Plays live wallpapers: borderless windows at desktop level (under the desktop
+/// icons, ignoring the mouse), showing a looping muted video.
+/// Every desktop (Space) of a display has its own window. With one window shared by
+/// all of them, macOS slides in a still picture of it when switching desktops, and
+/// the video jumps when the slide ends.
 /// Displays that show the same source share one player, so they stay in sync
 /// and the video is decoded once.
 @MainActor
@@ -16,11 +19,24 @@ final class WallpaperEngine: ObservableObject {
     /// Why playback is paused, if it is.
     @Published private(set) var pauseReason: String?
 
-    private var windows: [String: DesktopWindow] = [:]
+    private struct Place: Hashable {
+        let display: String
+        /// The desktop, or nil for one window on all of them (if macOS can't place windows).
+        let space: DesktopSpaces.ID?
+    }
+    private var windows: [Place: DesktopWindow] = [:]
+    private var spaces: [String: [DesktopSpaces.ID]]?
     private var players: [WallpaperSource: SourcePlayer] = [:]
     private var lastState = WallpaperState()
-    private var asleep = false
     private var monitor: Timer?
+    /// Displays covered by a window, and since when.
+    private var coveredSince: [String: TimeInterval] = [:]
+    /// The windows that playback is paused for, watched so it resumes as soon as one moves.
+    private var covers: [Cover] = []
+    private var coverWatch: Timer?
+    /// How long a window must cover a display before its video pauses, so that
+    /// passing through a desktop doesn't stop and restart it.
+    private static let coverDelay: TimeInterval = 3
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -30,11 +46,18 @@ final class WallpaperEngine: ObservableObject {
             observers.append(c.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { block() } })
         }
         on(center, NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.rebuild() }
-        on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.asleep = true; self?.updatePlayback() }
-        on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.asleep = false; self?.updatePlayback() }
-        on(ws, NSWorkspace.sessionDidResignActiveNotification) { [weak self] in self?.asleep = true; self?.updatePlayback() }
-        on(ws, NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] in self?.asleep = false; self?.updatePlayback() }
-        on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.updatePlayback() }
+        // Video surfaces can be lost while the display is off, so start fresh ones on wake.
+        on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in
+            self?.players.values.forEach { $0.reload() }
+            self?.updatePlayback()
+        }
+        // The other events that can hide or uncover the desktop; the monitor timer catches the rest.
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.activeSpaceDidChangeNotification,
+                     NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            on(ws, name) { [weak self] in self?.updatePlayback() }
+        }
         on(center, .NSProcessInfoPowerStateDidChange) { [weak self] in self?.updatePlayback() }
     }
 
@@ -49,6 +72,7 @@ final class WallpaperEngine: ObservableObject {
 
     private func rebuild() {
         let state = lastState
+        spaces = DesktopSpaces.all()
         let byID = Dictionary(uniqueKeysWithValues: state.wallpapers.map { ($0.id, $0) })
         var wanted: [String: (NSScreen, WallpaperSource)] = [:]
         if state.running {
@@ -73,23 +97,36 @@ final class WallpaperEngine: ObservableObject {
                           advanceSeconds: playlist?.advanceSeconds ?? 0, shuffle: playlist?.shuffle ?? false)
         }
 
-        // Windows: one per display that shows something.
-        for (id, window) in windows where wanted[id] == nil {
-            window.orderOut(nil)
-            windows[id] = nil
+        // Windows: one per desktop of each display that shows something.
+        var places: [Place: (NSScreen, WallpaperSource)] = [:]
+        for (id, target) in wanted {
+            let desktops = spaces?[id] ?? []
+            if desktops.isEmpty { places[Place(display: id, space: nil)] = target }
+            for space in desktops { places[Place(display: id, space: space)] = target }
         }
-        for (id, (screen, source)) in wanted {
-            let window = windows[id] ?? DesktopWindow(screen: screen)
-            windows[id] = window
+        for (place, window) in windows where places[place] == nil {
+            window.orderOut(nil)
+            window.wallpaperView.detach()
+            windows[place] = nil
+        }
+        for (place, (screen, source)) in places {
+            let window = windows[place] ?? DesktopWindow(screen: screen, onAllDesktops: place.space == nil)
+            windows[place] = window
             window.place(on: screen)
             window.wallpaperView.attach(to: players[source]!)
-            window.orderBack(nil)
+            // Ordering a window can bring it to the current desktop, so only once and before moving it.
+            if !window.isVisible { window.orderBack(nil) }
+            if let space = place.space, !DesktopSpaces.put(window, on: space) { window.showOnAllDesktops() }
         }
 
         if windows.isEmpty { monitor?.invalidate(); monitor = nil }
         else if monitor == nil {
-            monitor = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updatePlayback() }
+            monitor = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // Desktops can be added and removed without any notification.
+                    if DesktopSpaces.all() != self.spaces { self.rebuild() } else { self.updatePlayback() }
+                }
             }
         }
         currentChanged()
@@ -112,22 +149,78 @@ final class WallpaperEngine: ObservableObject {
 
     /// Pauses players nobody can see (sleep, lock, full-screen apps) or to save battery.
     private func updatePlayback() {
-        guard !players.isEmpty else { pauseReason = nil; return }
+        guard !players.isEmpty else { pauseReason = nil; coveredSince = [:]; watchCovers([]); return }
         let defaults = UserDefaults.standard
         var reason: String?
-        if asleep { reason = "Display asleep" }
+        if Self.nobodyWatching { reason = "Display asleep" }
         else if defaults.bool(forKey: Pref.wallpaperPauseOnBattery) && Self.onBattery { reason = "On battery" }
         else if defaults.bool(forKey: Pref.wallpaperPauseOnBattery) && ProcessInfo.processInfo.isLowPowerModeEnabled { reason = "Low Power Mode" }
 
         let covered = reason == nil && (defaults.object(forKey: Pref.wallpaperPauseWhenCovered) as? Bool ?? true)
-            ? coveredDisplays() : []
+            ? coveredDisplays() : [:]
+        let now = ProcessInfo.processInfo.systemUptime
+        coveredSince = covered.mapValues { _ in now }.merging(coveredSince.filter { covered[$0.key] != nil }) { $1 }
+        let settled = covered.filter { now - (coveredSince[$0.key] ?? now) >= Self.coverDelay }
+        var pausedFor: [Cover] = []
         for player in players.values {
-            let shownOn = windows.filter { $0.value.wallpaperView.player === player }.map(\.key)
-            let hidden = !shownOn.isEmpty && shownOn.allSatisfy { covered.contains($0) }
+            let shownOn = Set(windows.filter { $0.value.wallpaperView.player === player }.map(\.key.display))
+            let hidden = !shownOn.isEmpty && shownOn.allSatisfy { settled[$0] != nil }
+            if hidden { pausedFor += shownOn.compactMap { settled[$0] } }
             player.setPaused(reason != nil || hidden)
         }
+        watchCovers(pausedFor)
         if reason == nil, !players.isEmpty, players.values.allSatisfy(\.isPaused) { reason = "Covered by windows" }
         if pauseReason != reason { pauseReason = reason }
+    }
+
+    /// macOS announces a desktop switch only once its slide has finished, about a second
+    /// late, so the video would slide in frozen. The covering window moves from the first
+    /// frame though, and looking up a single window is cheap enough to do often.
+    private func watchCovers(_ new: [Cover]) {
+        covers = new
+        if new.isEmpty {
+            coverWatch?.invalidate()
+            coverWatch = nil
+        } else if coverWatch == nil {
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.covers.allSatisfy(\.isInPlace) else { return }
+                    self.updatePlayback()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            coverWatch = timer
+        }
+    }
+
+    /// A window that hides a display's desktop.
+    private struct Cover {
+        let window: CGWindowID
+        /// The part of the display it has to cover, in window coordinates.
+        let area: CGRect
+
+        static func rect(_ info: [String: Any]) -> CGRect? {
+            (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        }
+
+        static func covers(_ rect: CGRect, _ area: CGRect) -> Bool { rect.insetBy(dx: -2, dy: -2).contains(area) }
+
+        var isInPlace: Bool {
+            var id = UnsafeRawPointer(bitPattern: UInt(window))
+            guard let ids = CFArrayCreate(nil, &id, 1, nil),
+                  let info = (CGWindowListCreateDescriptionFromArray(ids) as? [[String: Any]])?.first,
+                  info[kCGWindowIsOnscreen as String] as? Bool == true, let rect = Self.rect(info) else { return false }
+            return Self.covers(rect, area)
+        }
+    }
+
+    /// All displays asleep, or another user's session in front. Asked fresh each time:
+    /// remembering sleep/wake notifications left wallpapers paused when one was missed.
+    private static var nobodyWatching: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        if session?[kCGSessionOnConsoleKey as String] as? Bool == false { return true }
+        let screens = NSScreen.screens
+        return !screens.isEmpty && screens.allSatisfy { CGDisplayIsAsleep($0.displayID) != 0 }
     }
 
     static var onBattery: Bool {
@@ -138,26 +231,24 @@ final class WallpaperEngine: ObservableObject {
 
     /// Displays whose whole area is covered by one ordinary window (full-screen
     /// or maximized apps). Window bounds need no Screen Recording permission.
-    private func coveredDisplays() -> Set<String> {
+    private func coveredDisplays() -> [String: Cover] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
-              let mainHeight = NSScreen.screens.first?.frame.maxY else { return [] }
+              let mainHeight = NSScreen.screens.first?.frame.maxY else { return [:] }
         let me = ProcessInfo.processInfo.processIdentifier
-        let rects: [CGRect] = list.compactMap { info in
+        let windows: [(id: CGWindowID, rect: CGRect)] = list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
                   (info[kCGWindowOwnerPID as String] as? Int32) != me,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.95,
-                  let b = info[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
-            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+                  let id = info[kCGWindowNumber as String] as? CGWindowID, let rect = Cover.rect(info) else { return nil }
+            return (id, rect)
         }
-        var covered = Set<String>()
+        var covered: [String: Cover] = [:]
         for screen in NSScreen.screens {
             // NSScreen frames start bottom-left; window bounds start top-left of the main display.
-            let f = screen.frame
-            let cg = CGRect(x: f.minX, y: mainHeight - f.maxY, width: f.width, height: f.height)
             let visible = screen.visibleFrame // leaves out the menu bar and Dock
-            let needed = CGRect(x: visible.minX, y: mainHeight - visible.maxY, width: visible.width, height: visible.height)
-            if rects.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(needed) && $0.intersects(cg) }) {
-                covered.insert(screen.displayUUID)
+            let area = CGRect(x: visible.minX, y: mainHeight - visible.maxY, width: visible.width, height: visible.height)
+            if let window = windows.first(where: { Cover.covers($0.rect, area) }) {
+                covered[screen.displayUUID] = Cover(window: window.id, area: area)
             }
         }
         return covered
@@ -171,20 +262,25 @@ final class WallpaperEngine: ObservableObject {
         updateStills()
     }
 
+    private func playerShown(on display: String) -> SourcePlayer? {
+        windows.first { $0.key.display == display }?.value.wallpaperView.player
+    }
+
     /// With "Match still desktop picture" on, sets each display's ordinary desktop
     /// picture to a frame of its video (seen in Mission Control and after Duckey quits).
     /// The previous pictures are restored when wallpapers stop or the option is turned off.
     func updateStills() {
-        let match = UserDefaults.standard.bool(forKey: Pref.wallpaperMatchStill)
+        // Setting a desktop picture would also replace the lock screen video chosen in System Settings.
+        let match = UserDefaults.standard.bool(forKey: Pref.wallpaperMatchStill) && LockScreen.shared.current == nil
         for screen in NSScreen.screens {
             let id = screen.displayUUID
-            guard match, let player = windows[id]?.wallpaperView.player, let wallpaper = player.current else {
+            guard match, let player = playerShown(on: id), let wallpaper = player.current else {
                 StillPictures.restore(screen)
                 continue
             }
             Task { @MainActor in
                 guard let url = try? await WallpaperImporter.still(of: wallpaper),
-                      windows[id]?.wallpaperView.player?.current?.id == wallpaper.id else { return }
+                      playerShown(on: id)?.current?.id == wallpaper.id else { return }
                 StillPictures.set(url, fit: wallpaper.fit, background: wallpaper.background, on: screen)
             }
         }
@@ -231,9 +327,10 @@ enum StillPictures {
 ///
 /// The queue always holds the playing video plus the one after it (the same
 /// video again, when looping), so AVQueuePlayer moves on without a black gap.
+/// `checkHealth` runs every second and restarts playback that failed or got stuck.
 @MainActor
 final class SourcePlayer {
-    let player = AVQueuePlayer()
+    private(set) var player = AVQueuePlayer()
     private var items: [Wallpaper] = []
     private var order: [Int] = []
     private var position = 0
@@ -243,6 +340,15 @@ final class SourcePlayer {
     private var advanceDue = false
     private var advanceTimer: Timer?
     private var endObserver: NSObjectProtocol?
+    private var healthTimer: Timer?
+    /// Videos that failed to play; playlists skip them.
+    private var broken: Set<UUID> = []
+    private var lastTime = CMTime.invalid
+    /// Health checks in a row without the video moving.
+    private var stuckChecks = 0
+    /// Restarts in a row that didn't get the video moving; spaces out further tries.
+    private var failedRestarts = 0
+    private var checksUntilRetry = 0
     /// The queued item after the current one: its position in `order` and its index in `items`.
     /// The item index is kept because reshuffling `order` for the next round must not
     /// change which video counts as playing now.
@@ -258,13 +364,20 @@ final class SourcePlayer {
 
     init(onChange: @escaping () -> Void) {
         self.onChange = onChange
-        player.isMuted = true
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        player.actionAtItemEnd = .advance
+        configurePlayer()
+        healthTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkHealth() }
+        }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated { self?.itemEnded(item) }
         }
+    }
+
+    private func configurePlayer() {
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        player.actionAtItemEnd = .advance
     }
 
     var count: Int { items.count }
@@ -285,6 +398,9 @@ final class SourcePlayer {
             return
         }
         self.shuffle = shuffle
+        broken = []
+        failedRestarts = 0
+        checksUntilRetry = 0
         let keep = current?.id
         order = Array(items.indices)
         if shuffle { order.shuffle() }
@@ -300,7 +416,7 @@ final class SourcePlayer {
     /// Skips to the next video now.
     func next() {
         guard items.count > 1 else { return }
-        position = following(position)
+        position = followingPlayable(position)
         start()
     }
 
@@ -313,6 +429,8 @@ final class SourcePlayer {
     func stop() {
         advanceTimer?.invalidate()
         advanceTimer = nil
+        healthTimer?.invalidate()
+        healthTimer = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
         player.pause()
@@ -320,6 +438,72 @@ final class SourcePlayer {
         queuedNext = nil
         playingItem = nil
         currentIndex = nil
+    }
+
+    // MARK: Recovery
+
+    /// Replaces the player and its video surface, continuing from the same moment.
+    func reload() {
+        guard current != nil else { return }
+        let time = player.currentItem === playingItem ? player.currentTime() : .zero
+        player.pause()
+        player.removeAllItems()
+        player = AVQueuePlayer()
+        configurePlayer()
+        assets = [:]
+        for view in views.allObjects where view.player === self { view.playerChanged() }
+        start()
+        if time.isNumeric, time > .zero {
+            player.seek(to: time, toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity)
+        }
+    }
+
+    /// Playback can end up failed, interrupted or with an empty queue without any
+    /// notification. Called regularly to notice that and get the video moving again.
+    func checkHealth() {
+        guard let current else { return }
+        if checksUntilRetry > 0 { checksUntilRetry -= 1; return }
+
+        if player.status == .failed { restart { self.reload() }; return }
+        if let next = queuedNext, next.item.status == .failed, items.count > 1 {
+            // Drop an unplayable video before its turn comes.
+            broken.insert(items[next.index].id)
+            player.remove(next.item)
+            queuedNext = nil
+            queueFollowing()
+        }
+        if playingItem?.status == .failed {
+            broken.insert(current.id)
+            restart {
+                self.assets[current.id] = nil
+                if self.items.count > 1 { self.position = self.followingPlayable(self.position) }
+                self.start()
+            }
+            return
+        }
+        if player.currentItem !== playingItem {
+            // Moved on without telling us, or ran out of videos.
+            if let next = queuedNext, player.currentItem === next.item { moveOn() } else { restart { self.start() } }
+            return
+        }
+        guard !isPaused else { lastTime = .invalid; stuckChecks = 0; return }
+        if player.rate == 0 { player.play() }
+        let time = player.currentTime()
+        if time != lastTime {
+            if lastTime.isValid { failedRestarts = 0 }
+            lastTime = time
+            stuckChecks = 0
+        } else {
+            stuckChecks += 1
+            if stuckChecks >= 4 { restart { self.reload() } }
+        }
+    }
+
+    /// Restarts now; if restarts keep failing, waits longer between them (up to 30 s).
+    private func restart(_ action: () -> Void) {
+        failedRestarts += 1
+        checksUntilRetry = failedRestarts > 3 ? min(30, failedRestarts * 2) : 0
+        action()
     }
 
     // MARK: Queue
@@ -342,10 +526,17 @@ final class SourcePlayer {
         return 0
     }
 
+    /// Like `following`, passing over videos that failed to play (unless they all did).
+    private func followingPlayable(_ p: Int) -> Int {
+        var next = following(p)
+        for _ in items.indices where broken.contains(items[order[next]].id) { next = following(next) }
+        return next
+    }
+
     /// Which position plays after the current one.
     private func nextPosition() -> Int {
         guard items.count > 1 else { return position }
-        if advanceSeconds == 0 || advanceDue { return following(position) }
+        if advanceSeconds == 0 || advanceDue { return followingPlayable(position) }
         return position // keep looping this video
     }
 
@@ -353,6 +544,8 @@ final class SourcePlayer {
         player.removeAllItems()
         queuedNext = nil
         advanceDue = false
+        lastTime = .invalid
+        stuckChecks = 0
         currentIndex = order.indices.contains(position) ? order[position] : nil
         guard current != nil else { refreshViews(); onChange(); return }
         let first = makeItem(position)
@@ -374,7 +567,13 @@ final class SourcePlayer {
 
     private func itemEnded(_ item: AVPlayerItem?) {
         // Only this player's playing item; the player has moved on to `queuedNext` by itself.
-        guard let item, item === playingItem, let upcoming = queuedNext else { return }
+        guard let item, item === playingItem else { return }
+        moveOn()
+    }
+
+    /// Catches up with the player, which is now playing `queuedNext`.
+    private func moveOn() {
+        guard let upcoming = queuedNext else { return }
         let changed = upcoming.index != currentIndex
         position = upcoming.position
         currentIndex = upcoming.index
@@ -417,6 +616,15 @@ final class SourcePlayer {
 /// Used on the desktop and for previews in the app.
 final class WallpaperLayerView: NSView {
     private let playerLayer = AVPlayerLayer()
+    /// A still frame behind the video, seen instead of black while a video loads or restarts.
+    private let posterLayer = CALayer()
+    private var posterFor: UUID?
+    /// Shared by the windows of all desktops.
+    private static let posters: NSCache<NSUUID, NSImage> = {
+        let cache = NSCache<NSUUID, NSImage>()
+        cache.countLimit = 3
+        return cache
+    }()
     private(set) weak var player: SourcePlayer?
     private var turns = 0
 
@@ -424,6 +632,8 @@ final class WallpaperLayerView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
+        posterLayer.masksToBounds = true
+        layer?.addSublayer(posterLayer)
         layer?.addSublayer(playerLayer)
     }
 
@@ -435,6 +645,9 @@ final class WallpaperLayerView: NSView {
         playerLayer.player = player.player
         player.attach(self)
     }
+
+    /// The source now plays through a new AVPlayer.
+    @MainActor func playerChanged() { playerLayer.player = player?.player }
 
     @MainActor func detach() {
         player = nil
@@ -450,9 +663,29 @@ final class WallpaperLayerView: NSView {
         case .fit: .resizeAspect
         case .stretch: .resize
         }
+        posterLayer.contentsGravity = switch wallpaper?.fit ?? .fill {
+        case .fill: .resizeAspectFill
+        case .fit: .resizeAspect
+        case .stretch: .resize
+        }
         turns = ((wallpaper?.quarterTurns ?? 0) % 4 + 4) % 4
         CATransaction.commit()
         needsLayout = true
+        loadPoster(for: wallpaper)
+    }
+
+    private func loadPoster(for wallpaper: Wallpaper?) {
+        guard posterFor != wallpaper?.id else { return }
+        posterFor = wallpaper?.id
+        posterLayer.contents = nil
+        guard var upright = wallpaper else { return }
+        upright.quarterTurns = 0 // the layer is rotated, like the video
+        Task { @MainActor [weak self] in
+            guard let url = try? await WallpaperImporter.still(of: upright), let self, self.posterFor == upright.id,
+                  let image = Self.posters.object(forKey: upright.id as NSUUID) ?? NSImage(contentsOf: url) else { return }
+            Self.posters.setObject(image, forKey: upright.id as NSUUID)
+            self.posterLayer.contents = image
+        }
     }
 
     override func layout() {
@@ -460,10 +693,12 @@ final class WallpaperLayerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let b = bounds
-        playerLayer.setAffineTransform(.identity)
-        playerLayer.bounds = turns % 2 == 0 ? CGRect(origin: .zero, size: b.size) : CGRect(x: 0, y: 0, width: b.height, height: b.width)
-        playerLayer.position = CGPoint(x: b.midX, y: b.midY)
-        playerLayer.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(turns) * .pi / 2)) // clockwise
+        for sub in [posterLayer, playerLayer] {
+            sub.setAffineTransform(.identity)
+            sub.bounds = turns % 2 == 0 ? CGRect(origin: .zero, size: b.size) : CGRect(x: 0, y: 0, width: b.height, height: b.width)
+            sub.position = CGPoint(x: b.midX, y: b.midY)
+            sub.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(turns) * .pi / 2)) // clockwise
+        }
         CATransaction.commit()
     }
 }
@@ -472,10 +707,11 @@ final class WallpaperLayerView: NSView {
 final class DesktopWindow: NSWindow {
     let wallpaperView = WallpaperLayerView(frame: .zero)
 
-    init(screen: NSScreen) {
+    init(screen: NSScreen, onAllDesktops: Bool) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        collectionBehavior = [.stationary, .ignoresCycle, .fullScreenNone]
+        if onAllDesktops { showOnAllDesktops() }
         ignoresMouseEvents = true
         isOpaque = true
         hasShadow = false
@@ -485,6 +721,8 @@ final class DesktopWindow: NSWindow {
         animationBehavior = .none
         contentView = wallpaperView
     }
+
+    func showOnAllDesktops() { collectionBehavior.insert(.canJoinAllSpaces) }
 
     func place(on screen: NSScreen) {
         if frame != screen.frame { setFrame(screen.frame, display: true) }

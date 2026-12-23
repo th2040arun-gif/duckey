@@ -27,6 +27,7 @@ enum Pref {
     static let wallpaperPauseOnBattery = "wallpaperPauseOnBattery"
     static let wallpaperPauseWhenCovered = "wallpaperPauseWhenCovered"
     static let wallpaperMatchStill = "wallpaperMatchStill"
+    static let lockScreenWallpaper = "lockScreenWallpaper"
 }
 
 /// Rebuilds a view tree when the colour palette changes, or when the macOS

@@ -234,6 +234,9 @@ struct LibraryView: View {
 
     @ViewBuilder private func menu(for w: Wallpaper) -> some View {
         SetWallpaperMenuItems(source: .wallpaper(w.id))
+        if LockScreen.isSupported {
+            Button("Use on Lock Screen") { selection = .wallpaper(w.id); LockScreen.shared.use(w) }
+        }
         AddToPlaylistMenu(wallpaperID: w.id)
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([w.videoURL]) }
         Divider()
@@ -469,6 +472,11 @@ struct WallpaperDetail: View {
                     }
                 }
                 .cardEntrance(4)
+
+                if LockScreen.isSupported {
+                    SectionTitle(text: "Lock Screen").cardEntrance(5)
+                    Panel(padding: 18) { LockScreenRow(wallpaper: wallpaper) }.cardEntrance(6)
+                }
             }
             .padding(28)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -495,6 +503,51 @@ struct WallpaperDetail: View {
         case .fit: "Shows the whole video, with a colour around it."
         case .stretch: "Stretches the video to the display's shape."
         }
+    }
+}
+
+/// Puts the wallpaper on the lock screen, with the one step that's left to System Settings.
+struct LockScreenRow: View {
+    let wallpaper: Wallpaper
+    @ObservedObject var lock = LockScreen.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingRow(icon: "lock.fill", title: title, detail: detail) {
+                HStack(spacing: 8) {
+                    if lock.converting == wallpaper.id {
+                        ProgressView(value: lock.progress).frame(width: 140)
+                        Button("Cancel") { lock.cancel() }.buttonStyle(AppButtonStyle(color: .grey, size: 12))
+                    } else if lock.current == wallpaper.id {
+                        Button("Update") { lock.use(wallpaper) }
+                            .buttonStyle(AppButtonStyle(color: .grey, size: 12)).disabled(lock.converting != nil)
+                            .help("Convert again after changing the fit or rotation")
+                        Button("Turn Off") { lock.turnOff() }.buttonStyle(AppButtonStyle(color: .sand, size: 12))
+                    } else {
+                        Button("Use on Lock Screen") { lock.use(wallpaper) }
+                            .buttonStyle(AppButtonStyle(color: .teal, size: 12)).disabled(lock.converting != nil)
+                    }
+                }
+            }
+            if lock.current == wallpaper.id, lock.converting == nil {
+                SettingRow(icon: "gearshape.fill", title: "Choose it in System Settings",
+                           detail: "Once only: in Wallpaper, scroll to “Duckey” and click your video. Your desktop keeps playing Duckey's wallpaper.") {
+                    Button("Open Wallpaper Settings") { LockScreen.openSystemSettings() }
+                        .buttonStyle(AppButtonStyle(color: .teal, size: 12))
+                }
+            }
+        }
+    }
+
+    private var title: String {
+        if lock.converting == wallpaper.id { return "Converting… \(Int(lock.progress * 100))%" }
+        return lock.current == wallpaper.id ? "Ready for your lock screen" : "Animated lock screen"
+    }
+
+    private var detail: String {
+        if lock.converting == wallpaper.id { return "Usually takes a few minutes. You can keep using Duckey." }
+        if wallpaper.duration > LockScreenVideo.maxClipSeconds { return "Plays the first minute while your Mac is locked. Uses about 500 MB." }
+        return "Plays this video while your Mac is locked. Uses about 500 MB."
     }
 }
 

@@ -102,7 +102,14 @@ videos play on your desktop, under your icons, muted.
   the desktop (on by default), pause on battery or in Low Power Mode, and
   **Match still desktop picture**, which sets a frame of the video as your normal
   desktop picture (seen in Mission Control) and puts your own back when stopped.
-  Playback always pauses while the display sleeps or the screen is locked.
+  Playback always pauses while the display sleeps.
+- **Lock Screen** (on a wallpaper's page, macOS 27 only) plays the video while
+  your Mac is locked. Duckey converts it to the format of Apple's aerials (up to
+  the first minute, about 500 MB), then you pick **Duckey** once in System
+  Settings → Wallpaper. macOS has no public way to do this, so an update may break
+  it: Duckey points macOS at its own copy of the aerial catalog, leaves Apple's
+  untouched, and **Turn Off** removes it. While it's on, macOS doesn't fetch new
+  aerials, and **Match still desktop picture** is ignored.
 
 Debug builds can save a picture of their own window, with no Screen Recording
 permission needed:
@@ -113,7 +120,7 @@ open -n --env CURSORFORGE_SNAPSHOT=/tmp/shot.png path/to/Duckey.app   # bundle c
 ```
 
 `CURSORFORGE_SNAPSHOT_WINDOW=desktop` captures the live wallpaper window instead,
-`CURSORFORGE_PREVIEW=wallpaper|playlist|displays` shows those pages, and
+`CURSORFORGE_PREVIEW=wallpaper|playlist|displays|lockscreen` shows those pages, and
 `CURSORFORGE_SECTION=cursors|wallpapers` opens past the home page, and
 `CURSORFORGE_DEMO=cursors|wallpapers` opens that card after 2 s and goes home 2 s
 later, to capture the page animation.
