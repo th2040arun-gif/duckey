@@ -15,9 +15,11 @@ public enum ThemeLibrary {
     /// Adds a theme to the library and returns the installed copy. Accepts:
     ///  - a Duckey theme folder (with theme.json),
     ///  - a Windows cursor pack folder (.ani/.cur files), converted automatically,
-    ///  - a .zip of either (also when the zip holds a single folder).
+    ///  - a .zip of either (also when the zip holds a single folder),
+    ///  - a single .cur / .ani file (see `install(cursorFiles:)`).
     @discardableResult
     public static func install(from source: URL) throws -> URL {
+        if WindowsImport.isCursorFile(source) { return try install(cursorFiles: [source]) }
         let fm = FileManager.default
         var scratch: URL?
         defer { if let scratch { try? fm.removeItem(at: scratch) } }
@@ -54,6 +56,33 @@ public enum ThemeLibrary {
             return try copyIntoLibrary(converted)
         }
         return try copyIntoLibrary(folder)
+    }
+
+    /// Makes one theme from loose .cur / .ani files, such as single cursors downloaded
+    /// from sites like Sweezy Cursors ("Name--cursor--Site.cur" plus "Name--pointer--Site.cur").
+    /// Each file's role comes from its name; a lone file becomes the arrow.
+    @discardableResult
+    public static func install(cursorFiles files: [URL]) throws -> URL {
+        let files = files.filter(WindowsImport.isCursorFile)
+        guard !files.isEmpty else { throw CursorError.invalidTheme("no .cur or .ani files were given") }
+        let fm = FileManager.default
+        let info = WindowsImport.looseFilesInfo(files)
+        let scratch = fm.temporaryDirectory.appendingPathComponent("duckey-files-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let pack = scratch.appendingPathComponent("pack", isDirectory: true)
+        try fm.createDirectory(at: pack, withIntermediateDirectories: true)
+        for file in files {
+            try fm.copyItem(at: file, to: pack.appendingPathComponent(file.lastPathComponent))
+        }
+        let converted = scratch.appendingPathComponent(safeFolderName(info.name) + ".cursortheme", isDirectory: true)
+        try WindowsImport.convert(pack: pack, to: converted, name: info.name, author: info.author)
+        return try copyIntoLibrary(converted)
+    }
+
+    private static func safeFolderName(_ name: String) -> String {
+        let cleaned = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? "Cursor" : cleaned
     }
 
     /// The folder itself if it holds a theme or cursor files, else its only subfolder that does.

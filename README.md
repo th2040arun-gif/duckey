@@ -70,7 +70,9 @@ ignore case, so `cursorforge` would overwrite `CursorForge`.
   a green check.
 - The detail view shows every cursor in the selected theme, animated, with an
   **Apply** button.
-- **+** adds a theme: a Duckey theme folder, a Windows cursor pack folder
+- **+** adds a theme: a Duckey theme folder, single `.cur` / `.ani` cursor files
+  (like the one-cursor downloads from Sweezy Cursors; choose a "cursor" and its
+  "pointer" file together to get the arrow and the link hand in one theme), a Windows cursor pack folder
   (`.ani` / `.cur`, mapped via its `install.inf`, `.crs`, or file names), or a
   `.zip` of either (also **File → Add Theme…**, ⌘O).
 - **Delete** (on a theme's page, ⌘⌫, or right-click) moves a theme to the Trash.

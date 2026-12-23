@@ -73,10 +73,33 @@ public enum WindowsImport {
         cursorFiles(in: folder).isEmpty == false
     }
 
+    /// True for a single Windows cursor file.
+    public static func isCursorFile(_ url: URL) -> Bool {
+        ["ani", "cur"].contains(url.pathExtension.lowercased())
+    }
+
+    /// A theme name and author for loose cursor files, from names like
+    /// "Marvel X-Men Logo Cursor--cursor--SweezyCursors.cur" → ("Marvel X-Men Logo", "Sweezy Cursors").
+    public static func looseFilesInfo(_ files: [URL]) -> (name: String, author: String?) {
+        let base = files.first?.deletingPathExtension().lastPathComponent ?? "Cursor"
+        let parts = base.components(separatedBy: "--").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var name = parts.first ?? base
+        for suffix in [" Cursors", " Cursor", " Pointer", " cursor", " pointer"] where name.hasSuffix(suffix) && name.count > suffix.count {
+            name = String(name.dropLast(suffix.count))
+        }
+        if files.count == 1, parts.count < 2 { name = prettyName(name) }
+        var author: String?
+        if parts.count >= 3, let site = parts.last {
+            // "SweezyCursors" → "Sweezy Cursors"
+            author = site.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        }
+        return (name, author)
+    }
+
     /// Writes a Duckey theme for the pack into `destination` (created).
     /// Returns the number of cursor designs converted.
     @discardableResult
-    public static func convert(pack: URL, to destination: URL) throws -> Int {
+    public static func convert(pack: URL, to destination: URL, name: String? = nil, author: String? = nil) throws -> Int {
         let mapping = roleMapping(for: pack)
         guard !mapping.isEmpty else {
             throw CursorError.invalidTheme("couldn't tell which cursor file is which in \(pack.lastPathComponent)")
@@ -111,8 +134,11 @@ public enum WindowsImport {
             throw CursorError.invalidTheme("none of the cursor files in \(pack.lastPathComponent) could be read")
         }
         let info = readme(in: pack)
-        let manifest = ThemeManifest(name: info.name ?? prettyName(pack.lastPathComponent),
-                                     author: info.author, version: 1, cursors: specs)
+        // Single-cursor downloads ("Name--cursor--Site.cur") carry a better name than their folder.
+        let files = cursorFiles(in: pack).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let loose = files.contains { $0.lastPathComponent.components(separatedBy: "--").count >= 3 } ? looseFilesInfo(files) : nil
+        let manifest = ThemeManifest(name: name ?? info.name ?? loose?.name ?? prettyName(pack.lastPathComponent),
+                                     author: author ?? info.author ?? loose?.author, version: 1, cursors: specs)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(manifest).write(to: destination.appendingPathComponent("theme.json"))
@@ -162,9 +188,19 @@ public enum WindowsImport {
             }
         }
         if mapping.isEmpty {
-            // No mapping file: guess from names like "Busy.ani", "Text Select.cur".
-            var remaining = cursorFiles(in: pack)
-            for (role, hints) in fileNameHints {
+            var remaining = cursorFiles(in: pack).sorted { $0.lastPathComponent < $1.lastPathComponent }
+            // Single-cursor downloads name the role between dashes: "Name--cursor--Site.cur"
+            // is the arrow, "Name--pointer--Site.cur" the hand over links.
+            for url in remaining {
+                let parts = url.deletingPathExtension().lastPathComponent.lowercased().components(separatedBy: "--")
+                guard parts.count >= 3 else { continue }
+                let tag = parts[1].trimmingCharacters(in: .whitespaces)
+                if tag == "cursor", mapping["arrow"] == nil { mapping["arrow"] = url }
+                else if tag == "pointer", mapping["hand"] == nil { mapping["hand"] = url }
+            }
+            remaining.removeAll { url in mapping.values.contains(url) }
+            // Otherwise guess from names like "Busy.ani", "Text Select.cur".
+            for (role, hints) in fileNameHints where mapping[role] == nil {
                 let match = remaining.first { url in
                     let words = url.deletingPathExtension().lastPathComponent.lowercased()
                         .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -175,6 +211,10 @@ public enum WindowsImport {
                     mapping[role] = match
                     remaining.removeAll { $0 == match }
                 }
+            }
+            // A single cursor nobody could name is the arrow.
+            if mapping["arrow"] == nil, remaining.count == 1, cursorFiles(in: pack).count == 1 {
+                mapping["arrow"] = remaining[0]
             }
         }
         return mapping

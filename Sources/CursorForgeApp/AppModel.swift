@@ -112,17 +112,20 @@ final class AppModel: ObservableObject {
     func addTheme() {
         let panel = NSOpenPanel()
         panel.title = "Add Cursor Theme"
-        panel.message = "Choose a Duckey theme, a Windows cursor pack folder (.ani / .cur files), or a .zip of either."
+        panel.message = "Choose a Duckey theme, a Windows cursor pack folder or .zip, or single .cur / .ani cursor files."
         panel.prompt = "Add"
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.folder, .zip]
+        panel.allowedContentTypes = [.folder, .zip] + ["cur", "ani"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = true
         panel.treatsFilePackagesAsDirectories = false
         guard panel.runModal() == .OK else { return }
         var added: URL?
         perform("Couldn't add the theme") {
-            for url in panel.urls { added = try ThemeLibrary.install(from: url) }
+            // Loose cursor files chosen together become one theme (e.g. a cursor and its pointer).
+            let looseFiles = panel.urls.filter(WindowsImport.isCursorFile)
+            for url in panel.urls where !WindowsImport.isCursorFile(url) { added = try ThemeLibrary.install(from: url) }
+            if !looseFiles.isEmpty { added = try ThemeLibrary.install(cursorFiles: looseFiles) }
         }
         if let added { selection = added.path }
     }
